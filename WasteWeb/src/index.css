@@ -1,0 +1,131 @@
+@tailwind base;
+@tailwind components;
+@tailwind utilities;
+
+@layer base {
+  :root {
+    color-scheme: light;
+  }
+
+  html {
+    scroll-behavior: smooth;
+  }
+
+  body {
+    @apply min-h-screen bg-paper font-sans text-graphite antialiased;
+    background-image: none;
+  }
+
+  #root {
+    min-height: 100vh;
+  }
+
+  ::selection {
+    @apply bg-forest text-white;
+  }
+
+  :focus-visible {
+    @apply outline-none ring-2 ring-forest/40 ring-offset-2 ring-offset-paper;
+  }
+
+  button,
+  a,
+  input,
+  select,
+  textarea {
+    -webkit-tap-highlight-color: transparent;
+  }
+
+  input[type='search']::-webkit-search-cancel-button {
+    -webkit-appearance: none;
+  }
+
+  * {
+    scrollbar-width: thin;
+    scrollbar-color: rgba(14, 42, 68, 0.22) transparent;
+  }
+
+  *::-webkit-scrollbar {
+    width: 8px;
+    height: 8px;
+  }
+
+  *::-webkit-scrollbar-thumb {
+    border-radius: 999px;
+    background: rgba(14, 42, 68, 0.22);
+  }
+
+  *::-webkit-scrollbar-track {
+    background: transparent;
+  }
+}
+
+@layer components {
+  .panel {
+    @apply rounded-lg border border-line bg-surface shadow-panel;
+  }
+
+  .label-mono {
+    @apply font-mono text-[10px] font-semibold uppercase tracking-[0.16em] text-muted;
+  }
+
+  .field {
+    @apply h-11 w-full rounded-md border border-line bg-surface px-3.5 text-sm text-graphite outline-none transition placeholder:text-muted/70 focus:border-forest/50 focus:ring-2 focus:ring-forest/10;
+  }
+
+  .field-select {
+    @apply field cursor-pointer appearance-none bg-[length:14px] bg-[right_0.9rem_center] bg-no-repeat pr-10;
+    background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='14' height='14' viewBox='0 0 24 24' fill='none' stroke='%23667585' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='m6 9 6 6 6-6'/%3E%3C/svg%3E");
+  }
+
+  .icon-button {
+    @apply inline-flex h-9 w-9 items-center justify-center rounded-md border border-line bg-surface text-muted transition hover:border-forest/30 hover:text-forest disabled:cursor-not-allowed disabled:opacity-45;
+  }
+
+  .hairline {
+    height: 1px;
+    background: rgba(14, 42, 68, 0.12);
+  }
+
+  .grid-lines {
+    background-image:
+      linear-gradient(rgba(14, 42, 68, 0.055) 1px, transparent 1px),
+      linear-gradient(90deg, rgba(14, 42, 68, 0.055) 1px, transparent 1px);
+    background-size: 32px 32px;
+  }
+
+  .skeleton {
+    @apply rounded-md bg-line/60;
+    background-image: linear-gradient(
+      90deg,
+      rgba(220, 226, 232, 0.35) 0%,
+      rgba(255, 255, 255, 0.9) 50%,
+      rgba(220, 226, 232, 0.35) 100%
+    );
+    background-size: 600px 100%;
+    animation: shimmer 1.6s linear infinite;
+  }
+
+  .tabular {
+    font-variant-numeric: tabular-nums;
+  }
+
+  .no-scrollbar {
+    scrollbar-width: none;
+  }
+
+  .no-scrollbar::-webkit-scrollbar {
+    display: none;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  *,
+  *::before,
+  *::after {
+    animation-duration: 0.01ms !important;
+    animation-iteration-count: 1 !important;
+    scroll-behavior: auto !important;
+    transition-duration: 0.01ms !important;
+  }
+}

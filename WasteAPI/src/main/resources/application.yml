@@ -1,0 +1,25 @@
+server:
+  port: 8080
+
+spring:
+  application:
+    name: tribot-backend
+  servlet:
+    multipart:
+      max-file-size: 10MB
+      max-request-size: 10MB
+
+tribot:
+  review:
+    confidence-threshold: ${TRIBOT_REVIEW_CONFIDENCE_THRESHOLD:0.60}
+  vision:
+    base-url: ${TRIBOT_VISION_BASE_URL:http://localhost:8000}
+    detect-path: ${TRIBOT_VISION_DETECT_PATH:/api/inference/detect}
+    connect-timeout: ${TRIBOT_VISION_CONNECT_TIMEOUT:2s}
+    read-timeout: ${TRIBOT_VISION_READ_TIMEOUT:30s}
+
+springdoc:
+  api-docs:
+    path: /v3/api-docs
+  swagger-ui:
+    path: /swagger-ui.html
