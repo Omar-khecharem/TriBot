@@ -17,7 +17,7 @@ Dépôt GitHub : **https://github.com/Omar-khecharem/TriBot**
 1. [Fonctionnalités](#1-fonctionnalités)
 2. [Architecture et flux de données](#2-architecture-et-flux-de-données)
 3. [Prérequis](#3-prérequis)
-4. [Installation pas à pas (débutant)](#4-installation-pas-à-pas-débutant)
+4. [Installation pas à pas ](#4-installation-pas-à-pas)
 5. [Démarrage rapide (run-all.bat)](#5-démarrage-rapide-run-allbat)
 6. [Démarrage manuel (3 terminaux)](#6-démarrage-manuel-3-terminaux)
 7. [Compte de démonstration](#7-compte-de-démonstration)
@@ -85,7 +85,7 @@ Un PC Windows 10/11 suffit. Il n'est **pas nécessaire** d'installer Maven : le 
 
 ---
 
-## 4. Installation pas à pas (débutant)
+## 4. Installation pas à pas ( )
 
 Cette section suppose que vous partez d'un PC vierge. Suivez les étapes dans l'ordre.
 
@@ -226,7 +226,7 @@ npm install
 
 ## 5. Démarrage rapide (run-all.bat)
 
-Le plus simple pour un débutant : **double-cliquez sur `run-all.bat`** à la racine du projet.
+Le plus simple pour un   : **double-cliquez sur `run-all.bat`** à la racine du projet.
 
 Le script :
 
