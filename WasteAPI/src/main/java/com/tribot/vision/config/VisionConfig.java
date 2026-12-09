@@ -21,4 +21,16 @@ public class VisionConfig {
                 .baseUrl(properties.getBaseUrl())
                 .build();
     }
+
+    @Bean
+    public RestClient visionHealthRestClient(RestClient.Builder builder, VisionProperties properties) {
+        SimpleClientHttpRequestFactory requestFactory = new SimpleClientHttpRequestFactory();
+        requestFactory.setConnectTimeout((int) properties.getConnectTimeout().toMillis());
+        requestFactory.setReadTimeout((int) properties.getHealthReadTimeout().toMillis());
+
+        return builder
+                .requestFactory(requestFactory)
+                .baseUrl(properties.getBaseUrl())
+                .build();
+    }
 }

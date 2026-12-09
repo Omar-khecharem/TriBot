@@ -1,12 +1,12 @@
 package com.tribot.vision.service;
 
+import com.tribot.config.ReviewProperties;
 import com.tribot.dto.DetectionResponse;
 import com.tribot.model.ReviewStatus;
 import com.tribot.model.WasteClass;
 import com.tribot.repository.DetectionRepository;
 import com.tribot.service.DetectionService;
 import com.tribot.vision.client.PythonInferenceClient;
-import com.tribot.vision.dto.PythonBbox;
 import com.tribot.vision.dto.PythonDetection;
 import com.tribot.vision.dto.PythonInferenceResponse;
 import com.tribot.vision.dto.VisionInferenceResponse;
@@ -30,13 +30,14 @@ class VisionServiceTest {
 
     private final PythonInferenceClient client = mock(PythonInferenceClient.class);
     private final DetectionRepository repository = new DetectionRepository();
-    private final DetectionService detectionService = new DetectionService(repository);
+    private final DetectionService detectionService =
+            new DetectionService(repository, new ReviewProperties());
     private final VisionService service = new VisionService(client, detectionService);
 
     @Test
     void mapsLowercaseClassAndFormatsBoundingBoxWithoutPersisting() {
         when(client.detect(any())).thenReturn(response(
-                new PythonDetection("glass", 0.92, new PythonBbox(10, 20, 30, 40))
+                new PythonDetection("glass", 0.92, "[10,20,30,40]")
         ));
 
         VisionInferenceResponse result = service.infer(file());
@@ -57,8 +58,8 @@ class VisionServiceTest {
         Instant capturedAt = Instant.parse("2026-01-01T10:00:00Z");
 
         List<DetectionResponse> saved = service.saveDetections(new VisionSaveRequest(List.of(
-                new VisionSaveItem(WasteClass.METAL, 0.95, "[1,1,2,2]", capturedAt),
-                new VisionSaveItem(WasteClass.METAL, 0.96, "[3,3,4,4]", capturedAt)
+                new VisionSaveItem(WasteClass.METAL, 0.95, "[1,1,2,2]", capturedAt, null),
+                new VisionSaveItem(WasteClass.METAL, 0.96, "[3,3,4,4]", capturedAt, null)
         )));
 
         assertThat(saved).hasSize(2);
@@ -74,8 +75,8 @@ class VisionServiceTest {
     @Test
     void lowConfidenceAndUnknownClassRequireReviewWhenSaved() {
         List<DetectionResponse> saved = service.saveDetections(new VisionSaveRequest(List.of(
-                new VisionSaveItem(WasteClass.PLASTIC, 0.40, null, null),
-                new VisionSaveItem(WasteClass.UNKNOWN, 0.99, null, null)
+                new VisionSaveItem(WasteClass.PLASTIC, 0.40, null, null, null),
+                new VisionSaveItem(WasteClass.UNKNOWN, 0.99, null, null, null)
         )));
 
         assertThat(saved)
@@ -91,7 +92,7 @@ class VisionServiceTest {
     @Test
     void clampsConfidenceAndNormalizesBoundingBox() {
         when(client.detect(any())).thenReturn(response(
-                new PythonDetection("metal", 1.5, new PythonBbox(30, 40, 10, 20))
+                new PythonDetection("metal", 1.5, "[30,40,10,20]")
         ));
 
         VisionInferenceResponse result = service.infer(file());
@@ -104,7 +105,7 @@ class VisionServiceTest {
     @Test
     void normalizesSavedBoundingBoxAndClampsConfidence() {
         List<DetectionResponse> saved = service.saveDetections(new VisionSaveRequest(List.of(
-                new VisionSaveItem(WasteClass.METAL, 1.5, "[30,40,10,20]", null)
+                new VisionSaveItem(WasteClass.METAL, 1.5, "[30,40,10,20]", null, null)
         )));
 
         DetectionResponse detection = saved.get(0);

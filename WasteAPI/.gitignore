@@ -19,3 +19,8 @@ bin/
 ### OS ###
 .DS_Store
 Thumbs.db
+
+### Local persistence ###
+data/
+*.mv.db
+*.trace.db

@@ -65,8 +65,8 @@ class PythonInferenceClientTest {
 
         server.verify();
         assertThat(response.detections()).hasSize(1);
-        assertThat(response.detections().get(0).predictedClass()).isEqualTo("PLASTIC");
-        assertThat(response.detections().get(0).bbox().x2()).isEqualTo(3);
+        assertThat(response.detections().get(0).classPredicted()).isEqualTo("PLASTIC");
+        assertThat(response.detections().get(0).bbox()).isEqualTo("[1,2,3,4]");
         assertThat(response.processingTime()).isEqualTo(0.12);
         assertThat(response.imageWidth()).isEqualTo(640);
         assertThat(response.imageHeight()).isEqualTo(480);

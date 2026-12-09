@@ -24,7 +24,7 @@ public record VisionSaveItem(
         @JsonAlias("capturedAt")
         Instant timestamp,
 
-        @Size(max = 512, message = "L'URL de l'image ne doit pas depasser 512 caracteres")
+        @Size(max = 200_000, message = "L'image recadree ne doit pas depasser 200000 caracteres")
         String imageCropUrl
 ) {
 }

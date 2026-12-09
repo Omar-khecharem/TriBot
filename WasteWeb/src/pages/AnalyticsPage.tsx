@@ -1,114 +1,63 @@
 import { useMemo, useState } from 'react';
 import { Link } from 'react-router-dom';
 import {
-  Area,
-  AreaChart,
-  Bar,
-  BarChart,
-  CartesianGrid,
-  Cell,
-  Pie,
-  PieChart,
-  ResponsiveContainer,
-  Tooltip,
-  XAxis,
-  YAxis,
-} from 'recharts';
-import {
-  Activity,
   ArrowUpRight,
   BarChart3,
-  CheckCircle2,
-  Gauge,
+  Download,
   RefreshCw,
-  ShieldCheck,
 } from 'lucide-react';
 import { PageHeader } from '../components/ui/PageHeader';
 import { Button } from '../components/ui/Button';
 import { InlineError } from '../components/ui/InlineError';
 import { EmptyState } from '../components/ui/EmptyState';
 import { Skeleton } from '../components/ui/Skeleton';
+import { AnalyticsBrief } from '../components/analytics/AnalyticsBrief';
+import { MaterialTrendsPanel } from '../components/analytics/MaterialTrendsPanel';
+import { ActivityPanel } from '../components/analytics/ActivityPanel';
+import { ConfidencePanel } from '../components/analytics/ConfidencePanel';
+import { ReviewInsightsPanel } from '../components/analytics/ReviewInsightsPanel';
+import { SessionComparisonPanel } from '../components/analytics/SessionComparisonPanel';
 import { useOperations } from '../context/OperationsContext';
 import { useDetections } from '../hooks/useDetections';
 import { usePageTitle } from '../hooks/usePageTitle';
-import type { Detection, WasteClass } from '../types/detection';
-import { DEFAULT_REVIEW_CONFIDENCE_THRESHOLD, MATERIALS } from '../utils/constants';
-import { formatDateTime, formatNumber, formatPercent } from '../utils/format';
+import { useToast } from '../context/ToastContext';
+import type { WasteClass } from '../types/detection';
+import {
+  ANALYTICS_RANGE_OPTIONS,
+  buildConfidenceStatistics,
+  buildHourlyRhythm,
+  buildMaterialComparison,
+  buildMaterialMix,
+  buildMaterialTimeline,
+  buildReviewInsights,
+  buildSessionDetectionMap,
+  buildSessions,
+  filterDetectionsByPreviousWindow,
+  filterDetectionsByWindow,
+  findDominantMaterial,
+  getTimeWindow,
+  type AnalyticsRange,
+} from '../utils/analytics';
+import { DEFAULT_REVIEW_CONFIDENCE_THRESHOLD } from '../utils/constants';
+import { downloadCsv } from '../utils/csv';
+import { formatDateTime, formatNumber } from '../utils/format';
+import { cn } from '../utils/cn';
 
-const tooltipStyle = {
-  backgroundColor: '#FFFFFF',
-  border: '1px solid #DCE2E8',
-  borderRadius: 6,
-  boxShadow: '0 12px 32px -24px rgba(8,23,36,0.35)',
-  fontSize: 11,
-  color: '#111C27',
+const comparisonLabels: Record<Exclude<AnalyticsRange, 'all'>, string> = {
+  '24h': 'the previous 24 hours',
+  '7d': 'the previous 7 days',
+  '30d': 'the previous 30 days',
 };
-
-const RANGE_OPTIONS = [
-  { value: 7, label: 'Last 7 days' },
-  { value: 14, label: 'Last 14 days' },
-  { value: 30, label: 'Last 30 days' },
-] as const;
-
-function buildVolumeData(detections: Detection[], rangeDays: number) {
-  const days = Array.from({ length: rangeDays }).map((_, index) => {
-    const date = new Date();
-    date.setHours(0, 0, 0, 0);
-    date.setDate(date.getDate() - (rangeDays - 1 - index));
-    return date;
-  });
-
-  const counts = new Map<string, number>(days.map((date) => [date.toDateString(), 0]));
-
-  detections.forEach((detection) => {
-    const date = new Date(detection.timestamp);
-    if (Number.isNaN(date.getTime())) {
-      return;
-    }
-    const key = new Date(date.getFullYear(), date.getMonth(), date.getDate()).toDateString();
-    if (counts.has(key)) {
-      counts.set(key, (counts.get(key) ?? 0) + 1);
-    }
-  });
-
-  return days.map((date) => ({
-    label:
-      rangeDays <= 7
-        ? date.toLocaleDateString('en-GB', { weekday: 'short' })
-        : date.toLocaleDateString('en-GB', { day: '2-digit', month: 'short' }),
-    fullLabel: date.toLocaleDateString('en-GB', { weekday: 'short', day: '2-digit', month: 'short' }),
-    count: counts.get(date.toDateString()) ?? 0,
-  }));
-}
-
-function buildConfidenceBins(detections: Detection[]) {
-  const bins = [
-    { label: '0-20', min: 0, max: 0.2, count: 0 },
-    { label: '20-40', min: 0.2, max: 0.4, count: 0 },
-    { label: '40-60', min: 0.4, max: 0.6, count: 0 },
-    { label: '60-80', min: 0.6, max: 0.8, count: 0 },
-    { label: '80-100', min: 0.8, max: 1.00001, count: 0 },
-  ];
-
-  detections.forEach((detection) => {
-    const bin =
-      bins.find((candidate) => detection.confidence >= candidate.min && detection.confidence < candidate.max) ??
-      bins[bins.length - 1];
-    bin.count += 1;
-  });
-
-  return bins;
-}
 
 export function AnalyticsPage() {
   usePageTitle('Analytics');
 
-  const [rangeDays, setRangeDays] = useState<number>(7);
-  const [materialScope, setMaterialScope] = useState<WasteClass | ''>('');
+  const [range, setRange] = useState<AnalyticsRange>('7d');
+  const [confidenceScope, setConfidenceScope] = useState<WasteClass | 'ALL'>('ALL');
+  const { pushToast } = useToast();
 
   const {
     statistics,
-    loading: statisticsLoading,
     refreshing: statisticsRefreshing,
     error: statisticsError,
     lastUpdated: statisticsUpdated,
@@ -126,65 +75,120 @@ export function AnalyticsPage() {
 
   const reviewThreshold =
     statistics?.reviewConfidenceThreshold ?? DEFAULT_REVIEW_CONFIDENCE_THRESHOLD;
-  const loading = statisticsLoading || detectionsLoading;
-  const refreshing = statisticsRefreshing || detectionsRefreshing;
-  const error = statisticsError ?? detectionsError;
+  const now = useMemo(() => new Date(), [detections]);
+  const timeWindow = useMemo(() => getTimeWindow(range, now), [range, now]);
+  const filtered = useMemo(
+    () => filterDetectionsByWindow(detections, timeWindow),
+    [detections, timeWindow],
+  );
+  const previousFiltered = useMemo(
+    () => filterDetectionsByPreviousWindow(detections, timeWindow),
+    [detections, timeWindow],
+  );
+
+  const mix = useMemo(() => buildMaterialMix(filtered), [filtered]);
+  const previousMix = useMemo(() => buildMaterialMix(previousFiltered), [previousFiltered]);
+  const dominant = useMemo(() => findDominantMaterial(mix), [mix]);
+  const comparison = useMemo(
+    () => (timeWindow.start ? buildMaterialComparison(mix, previousMix) : null),
+    [mix, previousMix, timeWindow.start],
+  );
+  const timeline = useMemo(() => buildMaterialTimeline(filtered, timeWindow), [filtered, timeWindow]);
+  const hourly = useMemo(() => buildHourlyRhythm(filtered), [filtered]);
+  const overallConfidence = useMemo(
+    () => buildConfidenceStatistics(filtered, reviewThreshold),
+    [filtered, reviewThreshold],
+  );
+  const scopedConfidence = useMemo(
+    () =>
+      confidenceScope === 'ALL'
+        ? overallConfidence
+        : buildConfidenceStatistics(
+            filtered.filter((detection) => detection.classPredicted === confidenceScope),
+            reviewThreshold,
+          ),
+    [confidenceScope, filtered, overallConfidence, reviewThreshold],
+  );
+  const review = useMemo(() => buildReviewInsights(filtered, now), [filtered, now]);
+  const sessions = useMemo(
+    () => buildSessions(filtered, reviewThreshold),
+    [filtered, reviewThreshold],
+  );
+
+  const peak = useMemo(() => {
+    const total = timeline.points.reduce((sum, point) => sum + point.total, 0);
+    if (total === 0) {
+      return null;
+    }
+    return timeline.points.reduce((best, point) =>
+      point.total > best.total ? point : best,
+    );
+  }, [timeline.points]);
+
+  const refreshing = detectionsRefreshing || statisticsRefreshing;
+  const error = detectionsError ?? statisticsError;
   const lastSync =
-    [statisticsUpdated, detectionsUpdated]
+    [detectionsUpdated, statisticsUpdated]
       .filter((value): value is Date => value !== null)
       .sort((left, right) => right.getTime() - left.getTime())[0] ?? null;
 
-  const total = statistics?.totalDetections ?? detections.length;
-  const pending = statistics?.pendingCount ?? 0;
-  const validated = detections.filter((detection) => detection.reviewStatus === 'VALIDATED').length;
-  const rejected = detections.filter((detection) => detection.reviewStatus === 'REJECTED').length;
-  const unknown = detections.filter((detection) => detection.classPredicted === 'UNKNOWN').length;
-  const reviewed = validated + rejected;
-  const reviewCoverage = detections.length > 0 ? reviewed / detections.length : 0;
-  const averageConfidence = detections.length
-    ? detections.reduce((sum, detection) => sum + detection.confidence, 0) / detections.length
-    : 0;
-  const validationShare = reviewed > 0 ? validated / reviewed : 0;
-  const unknownShare = detections.length > 0 ? unknown / detections.length : 0;
-
-  const materialData = useMemo(
-    () =>
-      MATERIALS.filter((material) => material.value !== 'UNKNOWN').map((material) => ({
-        name: material.label,
-        value:
-          material.value === 'PLASTIC'
-            ? (statistics?.plasticCount ?? 0)
-            : material.value === 'METAL'
-              ? (statistics?.metalCount ?? 0)
-              : (statistics?.glassCount ?? 0),
-        color: material.color,
-      })),
-    [statistics],
-  );
-  const materialTotal = materialData.reduce((sum, material) => sum + material.value, 0);
-  const volumeData = useMemo(() => buildVolumeData(detections, rangeDays), [detections, rangeDays]);
-  const confidenceDetections = useMemo(
-    () =>
-      materialScope
-        ? detections.filter((detection) => detection.classPredicted === materialScope)
-        : detections,
-    [detections, materialScope],
-  );
-  const confidenceBins = useMemo(
-    () => buildConfidenceBins(confidenceDetections),
-    [confidenceDetections],
-  );
-
   const handleRefresh = async () => {
-    await Promise.allSettled([refreshStatistics(), refreshDetections()]);
+    await Promise.allSettled([refreshDetections(), refreshStatistics()]);
   };
 
+  const handleExport = () => {
+    if (filtered.length === 0) {
+      return;
+    }
+
+    const sessionMap = buildSessionDetectionMap(sessions);
+    const headers = [
+      'captured_at',
+      'tracking_id',
+      'predicted_class',
+      'confidence',
+      'review_status',
+      'confirmed_class',
+      'correction',
+      'derived_session',
+      'bbox',
+      'image_crop_url',
+    ];
+    const rows = filtered.map((detection) => [
+      detection.timestamp,
+      detection.trackingId,
+      detection.classPredicted,
+      detection.confidence,
+      detection.reviewStatus,
+      detection.classConfirmed,
+      detection.classConfirmed !== null && detection.classConfirmed !== detection.classPredicted
+        ? `${detection.classPredicted}->${detection.classConfirmed}`
+        : '',
+      sessionMap.get(detection.id) ?? '',
+      detection.bbox,
+      detection.imageCropUrl,
+    ]);
+
+    downloadCsv(
+      `tribot-analytics-${range}-${new Date().toISOString().slice(0, 10)}.csv`,
+      headers,
+      rows,
+    );
+    pushToast({
+      title: 'Analytics CSV exported',
+      message: `${formatNumber(filtered.length)} detections from the selected time range were exported.`,
+      tone: 'success',
+    });
+  };
+
+  const initialLoading = detectionsLoading && detections.length === 0;
+
   return (
-    <div className="space-y-6">
+    <div className="space-y-5">
       <PageHeader
-        eyebrow="Material intelligence"
-        title="Read the stream in patterns."
-        description="Material distribution, detection volume and model confidence, drawn directly from the live operations record."
+        eyebrow="Analysis workspace"
+        title="Turn the record into operating insight."
+        description="Study material movement, activity rhythm, model confidence and human decisions using the detections actually stored by the operations API."
         actions={
           <>
             <Button
@@ -200,6 +204,14 @@ export function AnalyticsPage() {
             >
               Refresh
             </Button>
+            <Button
+              variant="secondary"
+              icon={<Download className="h-4 w-4" aria-hidden="true" />}
+              onClick={handleExport}
+              disabled={filtered.length === 0}
+            >
+              Export CSV
+            </Button>
             <Link
               to="/detections"
               className="inline-flex h-10 items-center gap-2 rounded-md border border-line bg-surface px-3.5 text-[13px] font-semibold text-graphite transition hover:border-forest/30 hover:text-forest"
@@ -213,363 +225,142 @@ export function AnalyticsPage() {
 
       {error && <InlineError message={error} onRetry={() => void handleRefresh()} />}
 
-      <section
-        className="panel grid gap-px overflow-hidden bg-line sm:grid-cols-2 xl:grid-cols-4"
-        aria-label="Key metrics"
-      >
-        {[
-          {
-            label: 'Total detections',
-            value: formatNumber(total),
-            detail: 'Recorded by the operations API',
-            icon: BarChart3,
-          },
-          {
-            label: 'Average confidence',
-            value: detections.length ? formatPercent(averageConfidence, 0) : '-',
-            detail: `${formatPercent(reviewThreshold, 0)} review threshold`,
-            icon: Gauge,
-          },
-          {
-            label: 'Review coverage',
-            value: detections.length ? formatPercent(reviewCoverage, 0) : '-',
-            detail: `${formatNumber(reviewed)} decisions recorded`,
-            icon: ShieldCheck,
-          },
-          {
-            label: 'Pending decisions',
-            value: formatNumber(pending),
-            detail: pending > 0 ? 'Waiting on an operator' : 'Queue is clear',
-            icon: Activity,
-          },
-        ].map((metric) => {
-          const Icon = metric.icon;
-          return (
-            <div key={metric.label} className="bg-surface p-5">
-              <div className="flex items-center justify-between gap-2">
-                <p className="label-mono">{metric.label}</p>
-                <Icon className="h-3.5 w-3.5 text-muted" aria-hidden="true" />
-              </div>
-              <p className="mt-3 font-mono text-[28px] font-medium leading-none tabular-nums tracking-[-0.04em] text-graphite">
-                {loading ? (
-                  <span className="inline-block h-7 w-20 animate-pulse rounded-md bg-line/70" />
-                ) : (
-                  metric.value
-                )}
-              </p>
-              <p className="mt-2 text-[10px] text-muted">{metric.detail}</p>
-            </div>
-          );
-        })}
+      <section className="panel flex flex-col gap-3 p-3 sm:flex-row sm:items-center sm:justify-between">
+        <div className="flex flex-wrap items-center gap-1.5" role="group" aria-label="Analysis time range">
+          {ANALYTICS_RANGE_OPTIONS.map((option) => (
+            <button
+              key={option.value}
+              type="button"
+              onClick={() => setRange(option.value)}
+              aria-pressed={range === option.value}
+              className={cn(
+                'rounded-md border px-3 py-1.5 font-mono text-[10px] transition',
+                range === option.value
+                  ? 'border-forest bg-forest text-white'
+                  : 'border-line bg-surface text-muted hover:border-forest/25 hover:text-forest',
+              )}
+            >
+              {option.label}
+            </button>
+          ))}
+        </div>
+        <div className="flex flex-wrap items-center gap-x-3 gap-y-1 font-mono text-[9px] text-muted">
+          <span>
+            {formatNumber(filtered.length)} in range · {formatNumber(detections.length)} recorded
+          </span>
+          <span className="hidden h-3 w-px bg-line sm:block" aria-hidden="true" />
+          <span>{lastSync ? `Synced ${formatDateTime(lastSync)}` : 'Waiting for first sync'}</span>
+        </div>
       </section>
 
-      <div className="grid gap-5 xl:grid-cols-12">
-        <section className="panel p-5 xl:col-span-5" aria-label="Material distribution">
-          <div className="flex items-start justify-between gap-3">
-            <div>
-              <p className="label-mono">Material distribution</p>
-              <h2 className="mt-1 text-[15px] font-semibold text-forest">Detected mix</h2>
-            </div>
-            <span className="font-mono text-[9px] uppercase tracking-[0.1em] text-muted">
-              All time
-            </span>
-          </div>
-
-          {loading ? (
-            <div className="mt-8 flex items-center gap-6">
-              <Skeleton className="h-44 w-44 rounded-full" />
-              <div className="flex-1 space-y-3">
-                <Skeleton className="h-3 w-28" />
-                <Skeleton className="h-3 w-24" />
-                <Skeleton className="h-3 w-32" />
-              </div>
-            </div>
-          ) : materialTotal === 0 ? (
-            <EmptyState
-              compact
-              icon={<BarChart3 className="h-5 w-5" aria-hidden="true" />}
-              title="No classified material"
-              description="Material mix appears once detections are classified by the feed."
-            />
-          ) : (
-            <div className="mt-4 flex flex-col items-center gap-6 sm:flex-row">
-              <div className="relative h-[188px] w-[188px] shrink-0">
-                <ResponsiveContainer width="100%" height="100%">
-                  <PieChart>
-                    <Pie
-                      data={materialData}
-                      dataKey="value"
-                      nameKey="name"
-                      innerRadius={62}
-                      outerRadius={86}
-                      paddingAngle={2}
-                      stroke="#FFFFFF"
-                      strokeWidth={2}
-                    >
-                      {materialData.map((entry) => (
-                        <Cell key={entry.name} fill={entry.color} />
-                      ))}
-                    </Pie>
-                    <Tooltip
-                      contentStyle={tooltipStyle}
-                      formatter={(value) => [formatNumber(Number(value)), 'Detections']}
-                    />
-                  </PieChart>
-                </ResponsiveContainer>
-                <div className="pointer-events-none absolute inset-0 flex flex-col items-center justify-center">
-                  <p className="font-mono text-[28px] font-medium leading-none tabular-nums text-graphite">
-                    {formatNumber(materialTotal)}
-                  </p>
-                  <p className="mt-1 font-mono text-[8px] uppercase tracking-[0.14em] text-muted">
-                    Classified
-                  </p>
-                </div>
-              </div>
-
-              <div className="w-full flex-1 space-y-3">
-                {materialData.map((material) => (
-                  <div key={material.name} className="flex items-center gap-3">
-                    <span
-                      className="h-2 w-2 shrink-0 rounded-sm"
-                      style={{ backgroundColor: material.color }}
-                      aria-hidden="true"
-                    />
-                    <span className="flex-1 text-[12px] font-medium text-graphite">{material.name}</span>
-                    <span className="font-mono text-[11px] tabular-nums text-muted">
-                      {formatNumber(material.value)}
-                    </span>
-                    <span className="w-10 text-right font-mono text-[10px] tabular-nums text-graphite">
-                      {formatPercent(materialTotal > 0 ? material.value / materialTotal : 0, 0)}
-                    </span>
-                  </div>
-                ))}
-              </div>
-            </div>
-          )}
-        </section>
-
-        <section className="panel p-5 xl:col-span-7" aria-label="Detection volume">
-          <div className="flex flex-wrap items-start justify-between gap-3">
-            <div>
-              <p className="label-mono">Detection volume</p>
-              <h2 className="mt-1 text-[15px] font-semibold text-forest">Intake over time</h2>
-            </div>
-            <div>
-              <label htmlFor="volume-range" className="sr-only">
-                Volume range
-              </label>
-              <select
-                id="volume-range"
-                value={rangeDays}
-                onChange={(event) => setRangeDays(Number(event.target.value))}
-                className="field-select h-8 w-auto min-w-[132px] py-0 text-[11px]"
+      {initialLoading ? (
+        <div className="space-y-5" aria-label="Loading analytics">
+          <Skeleton className="h-[142px] w-full rounded-lg" />
+          <Skeleton className="h-[430px] w-full rounded-lg" />
+          <Skeleton className="h-[420px] w-full rounded-lg" />
+          <Skeleton className="h-[360px] w-full rounded-lg" />
+        </div>
+      ) : detections.length === 0 ? (
+        <section className="panel">
+          <EmptyState
+            icon={<BarChart3 className="h-5 w-5" aria-hidden="true" />}
+            title="No detections recorded yet"
+            description="Analytics only uses real detections. Capture or save a detection first, then return here to analyse material mix, activity, confidence and review decisions."
+            action={
+              <Link
+                to="/"
+                className="inline-flex h-10 items-center gap-2 rounded-md border border-forest bg-forest px-4 text-[13px] font-semibold text-white transition hover:bg-navy-800"
               >
-                {RANGE_OPTIONS.map((option) => (
-                  <option key={option.value} value={option.value}>
-                    {option.label}
-                  </option>
-                ))}
-              </select>
-            </div>
-          </div>
-
-          {loading ? (
-            <Skeleton className="mt-6 h-[248px] w-full rounded-md" />
-          ) : detections.length === 0 ? (
-            <EmptyState
-              compact
-              icon={<Activity className="h-5 w-5" aria-hidden="true" />}
-              title="No volume to chart"
-              description="Detection intake will be plotted here as records arrive."
-            />
-          ) : (
-            <div className="mt-4 h-[248px]">
-              <ResponsiveContainer width="100%" height="100%">
-                <AreaChart data={volumeData} margin={{ top: 10, right: 8, left: -22, bottom: 0 }}>
-                  <CartesianGrid stroke="#E2E8EE" strokeDasharray="2 4" vertical={false} />
-                  <XAxis
-                    dataKey="label"
-                    axisLine={false}
-                    tickLine={false}
-                    minTickGap={18}
-                    tick={{ fill: '#667585', fontSize: 10, fontFamily: 'IBM Plex Mono' }}
-                    dy={8}
-                  />
-                  <YAxis
-                    allowDecimals={false}
-                    axisLine={false}
-                    tickLine={false}
-                    tick={{ fill: '#667585', fontSize: 10, fontFamily: 'IBM Plex Mono' }}
-                  />
-                  <Tooltip
-                    contentStyle={tooltipStyle}
-                    labelFormatter={(_, payload) =>
-                      payload?.[0]?.payload?.fullLabel?.toString() ?? ''
-                    }
-                    formatter={(value) => [formatNumber(Number(value)), 'Detections']}
-                  />
-                  <Area
-                    type="monotone"
-                    dataKey="count"
-                    name="Detections"
-                    stroke="#0E2A44"
-                    strokeWidth={1.75}
-                    fill="#0E2A44"
-                    fillOpacity={0.07}
-                    activeDot={{ r: 3.5, fill: '#2F8A63', stroke: '#FFFFFF', strokeWidth: 2 }}
-                  />
-                </AreaChart>
-              </ResponsiveContainer>
-            </div>
-          )}
+                Open Live Operations
+                <ArrowUpRight className="h-4 w-4" aria-hidden="true" />
+              </Link>
+            }
+          />
         </section>
-
-        <section className="panel p-5 xl:col-span-7" aria-label="Confidence distribution">
-          <div className="flex flex-wrap items-start justify-between gap-3">
-            <div>
-              <p className="label-mono">Model confidence</p>
-              <h2 className="mt-1 text-[15px] font-semibold text-forest">Distribution by score</h2>
-            </div>
-            <div className="flex items-center gap-2">
-              <span className="rounded-sm border border-amber/25 bg-amber/[0.06] px-2 py-1 font-mono text-[9px] text-amber">
-                Review &lt; {formatPercent(reviewThreshold, 0)}
-              </span>
-              <label htmlFor="confidence-material" className="sr-only">
-                Confidence material scope
-              </label>
-              <select
-                id="confidence-material"
-                value={materialScope}
-                onChange={(event) => setMaterialScope(event.target.value as WasteClass | '')}
-                className="field-select h-8 w-auto min-w-[118px] py-0 text-[11px]"
-              >
-                <option value="">All materials</option>
-                {MATERIALS.map((material) => (
-                  <option key={material.value} value={material.value}>
-                    {material.label}
-                  </option>
-                ))}
-              </select>
-            </div>
-          </div>
-
-          {loading ? (
-            <Skeleton className="mt-6 h-[220px] w-full rounded-md" />
-          ) : confidenceDetections.length === 0 ? (
-            <EmptyState
-              compact
-              icon={<Gauge className="h-5 w-5" aria-hidden="true" />}
-              title="No confidence data"
-              description="Score distribution will appear when matching detections are recorded."
-            />
-          ) : (
-            <div className="mt-4 h-[236px]">
-              <ResponsiveContainer width="100%" height="100%">
-                <BarChart data={confidenceBins} margin={{ top: 10, right: 8, left: -26, bottom: 0 }}>
-                  <CartesianGrid stroke="#E2E8EE" strokeDasharray="2 4" vertical={false} />
-                  <XAxis
-                    dataKey="label"
-                    axisLine={false}
-                    tickLine={false}
-                    tick={{ fill: '#667585', fontSize: 10, fontFamily: 'IBM Plex Mono' }}
-                    dy={8}
-                  />
-                  <YAxis
-                    allowDecimals={false}
-                    axisLine={false}
-                    tickLine={false}
-                    tick={{ fill: '#667585', fontSize: 10, fontFamily: 'IBM Plex Mono' }}
-                  />
-                  <Tooltip
-                    contentStyle={tooltipStyle}
-                    cursor={{ fill: 'rgba(14,42,68,0.035)' }}
-                    formatter={(value) => [formatNumber(Number(value)), 'Detections']}
-                  />
-                  <Bar dataKey="count" name="Detections" radius={[2, 2, 0, 0]} maxBarSize={40}>
-                    {confidenceBins.map((bin) => (
-                      <Cell
-                        key={bin.label}
-                        fill={bin.min < reviewThreshold ? '#B7791F' : '#2F8A63'}
-                      />
-                    ))}
-                  </Bar>
-                </BarChart>
-              </ResponsiveContainer>
-            </div>
-          )}
+      ) : filtered.length === 0 ? (
+        <section className="panel">
+          <EmptyState
+            icon={<BarChart3 className="h-5 w-5" aria-hidden="true" />}
+            title="No detections in this time range"
+            description={`The record contains ${formatNumber(
+              detections.length,
+            )} detections, but none fall inside ${timeWindow.label.toLowerCase()}. Choose a wider range to continue the analysis.`}
+            action={
+              <Button variant="secondary" onClick={() => setRange('all')}>
+                Show all time
+              </Button>
+            }
+          />
         </section>
+      ) : (
+        <>
+          <AnalyticsBrief
+            rangeLabel={timeWindow.label}
+            total={filtered.length}
+            dominant={dominant}
+            peak={peak}
+            bucket={timeline.bucket}
+            confidence={overallConfidence}
+            review={review}
+            reviewThreshold={reviewThreshold}
+          />
 
-        <section className="panel flex flex-col p-5 xl:col-span-5" aria-label="Operational quality">
-          <div className="flex items-start justify-between gap-3">
-            <div>
-              <p className="label-mono">Operational quality</p>
-              <h2 className="mt-1 text-[15px] font-semibold text-forest">Decision ledger</h2>
-            </div>
-            <ShieldCheck className="h-4 w-4 text-muted" aria-hidden="true" />
-          </div>
+          <MaterialTrendsPanel
+            mix={mix}
+            dominant={dominant}
+            timeline={timeline}
+            comparison={comparison}
+            comparisonLabel={
+              timeWindow.start ? comparisonLabels[range as Exclude<AnalyticsRange, 'all'>] : null
+            }
+            rangeLabel={timeWindow.label}
+          />
 
-          <div className="mt-5 space-y-4">
-            <div>
-              <div className="flex items-baseline justify-between gap-3">
-                <p className="text-[11px] text-muted">Review coverage</p>
-                <p className="font-mono text-[12px] font-medium text-graphite">
-                  {detections.length ? formatPercent(reviewCoverage, 0) : '-'}
-                </p>
-              </div>
-              <div className="mt-2 h-1.5 overflow-hidden rounded-sm bg-mist" aria-hidden="true">
-                <div
-                  className="h-full bg-forest transition-[width] duration-700"
-                  style={{ width: `${reviewCoverage * 100}%` }}
-                />
-              </div>
-            </div>
+          <ActivityPanel
+            timeline={timeline}
+            hourly={hourly}
+            rangeLabel={timeWindow.label}
+          />
 
-            <dl className="divide-y divide-line">
-              <div className="flex items-center justify-between gap-3 py-2.5">
-                <dt className="flex items-center gap-2 text-[11px] text-muted">
-                  <CheckCircle2 className="h-3.5 w-3.5 text-success-600" aria-hidden="true" />
-                  Validated decisions
-                </dt>
-                <dd className="font-mono text-[11px] text-graphite">
-                  {formatNumber(validated)}
-                  <span className="ml-1.5 text-[9px] text-muted">
-                    {reviewed > 0 ? formatPercent(validationShare, 0) : '-'}
-                  </span>
-                </dd>
-              </div>
-              <div className="flex items-center justify-between gap-3 py-2.5">
-                <dt className="text-[11px] text-muted">Rejected decisions</dt>
-                <dd className="font-mono text-[11px] text-graphite">{formatNumber(rejected)}</dd>
-              </div>
-              <div className="flex items-center justify-between gap-3 py-2.5">
-                <dt className="text-[11px] text-muted">Unknown signals</dt>
-                <dd className="font-mono text-[11px] text-graphite">
-                  {formatNumber(unknown)}
-                  <span className="ml-1.5 text-[9px] text-muted">
-                    {detections.length ? formatPercent(unknownShare, 0) : '-'}
-                  </span>
-                </dd>
-              </div>
-              <div className="flex items-center justify-between gap-3 py-2.5">
-                <dt className="text-[11px] text-muted">Pending decisions</dt>
-                <dd className="font-mono text-[11px] text-amber">{formatNumber(pending)}</dd>
-              </div>
-            </dl>
-          </div>
+          <ConfidencePanel
+            statistics={scopedConfidence}
+            overall={overallConfidence}
+            materialStatistics={overallConfidence.byMaterial}
+            reviewDemand={overallConfidence.reviewDemand}
+            reviewThreshold={reviewThreshold}
+            scope={confidenceScope}
+            onScopeChange={setConfidenceScope}
+          />
 
-          <div className="mt-auto rounded-md border border-line bg-paper/60 p-3.5">
-            <p className="text-[10px] leading-relaxed text-muted">
-              Confidence below {formatPercent(reviewThreshold, 0)} or an UNKNOWN prediction automatically
-              routes a detection into human review.
+          <ReviewInsightsPanel insights={review} />
+
+          <SessionComparisonPanel sessions={sessions} reviewThreshold={reviewThreshold} />
+
+          <section className="panel p-4" aria-label="Data quality notes">
+            <p className="font-mono text-[9px] uppercase tracking-[0.12em] text-muted">
+              Data quality notes
             </p>
-          </div>
-        </section>
-      </div>
-
-      <p className="px-1 text-[10px] text-muted/70">
-        Charts use the current operations record{lastSync ? `, last synced ${formatDateTime(lastSync)}` : ''}.
-        No sample or projected data is included.
-      </p>
+            <div className="mt-2 grid gap-2 text-[10px] leading-relaxed text-muted md:grid-cols-2">
+              <p>
+                Every figure is computed from {formatNumber(filtered.length)} real detections in the
+                selected range. No sample, projected or randomised values are used.
+              </p>
+              <p>
+                Confidence is the model&apos;s score, not measured accuracy. Review coverage includes
+                automatic validation because decision source is not stored.
+              </p>
+              <p>
+                Derived sessions use a 30-minute gap between consecutive timestamps. Persist a
+                session identifier to separate true operating runs.
+              </p>
+              <p>
+                Review processing time cannot be calculated yet: detections store capture time but
+                not review time. Add a review timestamp before treating waiting age as handling time.
+              </p>
+            </div>
+          </section>
+        </>
+      )}
     </div>
   );
 }

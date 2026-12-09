@@ -88,6 +88,30 @@ class DetectionControllerTest {
     }
 
     @Test
+    void getReviewHistoryReturnsRecentDecisions() throws Exception {
+        Detection reviewed = detection(1L, "TRK-1", WasteClass.PLASTIC, 0.40,
+                ReviewStatus.VALIDATED, WasteClass.METAL);
+        reviewed.setReviewedAt(Instant.parse("2026-01-02T10:00:00Z"));
+        when(detectionService.getReviewHistory(8)).thenReturn(List.of(reviewed));
+
+        mockMvc.perform(get("/api/detections/history"))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$[0].id").value(1))
+                .andExpect(jsonPath("$[0].reviewedAt").value("2026-01-02T10:00:00Z"));
+    }
+
+    @Test
+    void getReviewHistoryForwardsLimit() throws Exception {
+        when(detectionService.getReviewHistory(5)).thenReturn(List.of());
+
+        mockMvc.perform(get("/api/detections/history").param("limit", "5"))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.length()").value(0));
+
+        verify(detectionService).getReviewHistory(5);
+    }
+
+    @Test
     void getDetectionReturns404WhenNotFound() throws Exception {
         when(detectionService.getDetection(99L))
                 .thenThrow(new ResourceNotFoundException("Détection introuvable pour l'id 99"));
@@ -102,7 +126,8 @@ class DetectionControllerTest {
 
     @Test
     void getGlobalStatisticsReturnsStats() throws Exception {
-        when(detectionService.getGlobalStatistics()).thenReturn(new DetectionStatistics(10, 4, 3, 2, 1));
+        when(detectionService.getGlobalStatistics())
+                .thenReturn(new DetectionStatistics(10, 4, 3, 2, 1, 0.60));
 
         mockMvc.perform(get("/api/detections/stats"))
                 .andExpect(status().isOk())
@@ -110,7 +135,8 @@ class DetectionControllerTest {
                 .andExpect(jsonPath("$.plasticCount").value(4))
                 .andExpect(jsonPath("$.metalCount").value(3))
                 .andExpect(jsonPath("$.glassCount").value(2))
-                .andExpect(jsonPath("$.pendingCount").value(1));
+                .andExpect(jsonPath("$.pendingCount").value(1))
+                .andExpect(jsonPath("$.reviewConfidenceThreshold").value(0.60));
     }
 
     @Test

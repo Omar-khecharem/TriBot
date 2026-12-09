@@ -1,4 +1,4 @@
-import { Camera, CameraOff, Pause, Play, ScanLine } from 'lucide-react';
+import { Camera, Pause, Play, ScanLine, Square } from 'lucide-react';
 import type { CameraStatus, LiveDetectionSession } from '../../types/vision';
 import { CAPTURE_INTERVAL_OPTIONS } from '../../hooks/useLiveDetection';
 import { Button } from '../ui/Button';
@@ -19,30 +19,6 @@ interface CameraControlsProps {
   onIntervalChange: (value: number) => void;
 }
 
-function SessionMetric({
-  label,
-  value,
-  tone = 'default',
-}: {
-  label: string;
-  value: string;
-  tone?: 'default' | 'danger';
-}) {
-  return (
-    <div className="bg-surface px-4 py-3.5">
-      <p className="font-mono text-[9px] uppercase tracking-[0.12em] text-muted">{label}</p>
-      <p
-        className={cn(
-          'mt-2 font-mono text-[20px] font-medium leading-none tabular-nums',
-          tone === 'danger' ? 'text-danger' : 'text-graphite',
-        )}
-      >
-        {value}
-      </p>
-    </div>
-  );
-}
-
 export function CameraControls({
   status,
   isRunning,
@@ -57,101 +33,126 @@ export function CameraControls({
   onIntervalChange,
 }: CameraControlsProps) {
   const isActive = status === 'active';
+  const isOpening = status === 'requesting';
+  const stateLabel = isOpening
+    ? 'Opening camera'
+    : status === 'error'
+      ? 'Camera error'
+      : isActive
+        ? isRunning
+          ? isProcessing
+            ? 'Analyzing'
+            : 'Live inference'
+          : 'Preview only'
+        : 'Camera offline';
+
+  const dotClass = isOpening
+    ? 'bg-amber animate-pulse-soft'
+    : status === 'error'
+      ? 'bg-danger'
+      : isActive
+        ? isRunning
+          ? 'bg-lime animate-pulse-soft'
+          : 'bg-amber'
+        : 'bg-white/30';
 
   return (
-    <section className="panel overflow-hidden" aria-label="Camera controls">
-      <div className="flex flex-wrap items-center justify-between gap-4 border-b border-line px-5 py-4">
-        <div>
-          <p className="label-mono">Camera controls</p>
-          <p className="mt-1 text-[12px] text-muted">
-            Start the device, run live inference, or capture a single frame.
-          </p>
+    <div className="flex flex-col gap-3 border-t border-white/10 bg-navy-950 px-4 py-3 sm:flex-row sm:items-center sm:justify-between">
+      <div className="flex min-w-0 flex-wrap items-center gap-x-4 gap-y-2">
+        <div className="flex items-center gap-2">
+          <span className={cn('h-1.5 w-1.5 rounded-[1px]', dotClass)} aria-hidden="true" />
+          <span className="font-mono text-[9px] uppercase tracking-[0.14em] text-white/70" aria-live="polite">
+            {stateLabel}
+          </span>
         </div>
-
-        <div className="flex flex-wrap items-center gap-2">
-          {isActive ? (
-            <>
-              <Button
-                variant={isRunning ? 'secondary' : 'primary'}
-                size="sm"
-                icon={
-                  isRunning ? (
-                    <Pause className="h-4 w-4" aria-hidden="true" />
-                  ) : (
-                    <Play className="h-4 w-4" aria-hidden="true" />
-                  )
-                }
-                onClick={isRunning ? onStopLive : onStartLive}
-              >
-                {isRunning ? 'Pause live' : 'Start live'}
-              </Button>
-              <Button
-                variant="secondary"
-                size="sm"
-                icon={<CameraOff className="h-4 w-4" aria-hidden="true" />}
-                onClick={onStopCamera}
-              >
-                Stop camera
-              </Button>
-            </>
-          ) : (
-            <Button
-              size="sm"
-              loading={status === 'requesting'}
-              icon={<Camera className="h-4 w-4" aria-hidden="true" />}
-              onClick={onStartCamera}
-              disabled={status === 'requesting'}
-            >
-              Start camera
-            </Button>
-          )}
-
-          <Button
-            variant="ghost"
-            size="sm"
-            icon={<ScanLine className="h-4 w-4" aria-hidden="true" />}
-            onClick={onCaptureNow}
-            disabled={!isActive || isProcessing}
-          >
-            Capture now
-          </Button>
+        <div className="flex items-center gap-3 font-mono text-[9px] uppercase tracking-[0.1em] text-white/40">
+          <span>{formatNumber(session.uniqueTracks)} objects</span>
+          <span className="h-3 w-px bg-white/10" aria-hidden="true" />
+          <span>
+            {session.lastLatencyMs === null
+              ? 'no latency'
+              : `${formatNumber(session.lastLatencyMs)} ms`}
+          </span>
+          <span className="hidden h-3 w-px bg-white/10 sm:block" aria-hidden="true" />
+          <span className="hidden sm:inline">{formatNumber(session.frames)} frames</span>
         </div>
       </div>
 
-      <dl className="grid grid-cols-2 gap-px bg-line lg:grid-cols-4">
-        <SessionMetric label="Frames analyzed" value={formatNumber(session.frames)} />
-        <SessionMetric label="Detections found" value={formatNumber(session.detections)} />
-        <SessionMetric
-          label="Last latency"
-          value={session.lastLatencyMs === null ? '-' : `${formatNumber(session.lastLatencyMs)} ms`}
-        />
-        <SessionMetric
-          label="Inference errors"
-          value={formatNumber(session.errors)}
-          tone={session.errors > 0 ? 'danger' : 'default'}
-        />
-      </dl>
+      <div className="flex flex-wrap items-center gap-2">
+        {!isActive ? (
+          <Button
+            variant="accent"
+            size="sm"
+            loading={isOpening}
+            disabled={isOpening}
+            icon={<Camera className="h-4 w-4" aria-hidden="true" />}
+            onClick={onStartCamera}
+          >
+            {status === 'error' ? 'Reconnect camera' : 'Start camera'}
+          </Button>
+        ) : (
+          <>
+            <Button
+              variant={isRunning ? 'dark' : 'accent'}
+              size="sm"
+              icon={
+                isRunning ? (
+                  <Pause className="h-4 w-4" aria-hidden="true" />
+                ) : (
+                  <Play className="h-4 w-4" aria-hidden="true" />
+                )
+              }
+              onClick={isRunning ? onStopLive : onStartLive}
+            >
+              {isRunning ? 'Pause' : 'Resume'}
+            </Button>
+            <Button
+              variant="danger"
+              size="sm"
+              icon={<Square className="h-3.5 w-3.5" aria-hidden="true" />}
+              onClick={onStopCamera}
+            >
+              Stop
+            </Button>
+          </>
+        )}
 
-      <div className="flex flex-wrap items-center gap-3 border-t border-line px-5 py-3.5">
-        <label htmlFor="capture-interval" className="text-[11px] font-medium text-graphite">
+        <Button
+          variant="dark"
+          size="sm"
+          icon={<ScanLine className="h-4 w-4" aria-hidden="true" />}
+          onClick={onCaptureNow}
+          disabled={!isActive || !isRunning || isProcessing}
+          title="Run one inference on the current frame"
+        >
+          Capture
+        </Button>
+
+        <label className="sr-only" htmlFor="capture-interval">
           Capture interval
         </label>
         <select
           id="capture-interval"
-          className="field-select h-8 w-auto min-w-[148px] py-0 text-[12px]"
+          className="h-8 appearance-none rounded-md border border-white/15 bg-white/[0.06] py-0 pl-2.5 pr-8 font-mono text-[10px] text-white/70 outline-none transition hover:border-white/25 focus:border-lime/50 disabled:cursor-not-allowed disabled:opacity-50"
+          style={{
+            backgroundImage:
+              "url(\"data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='12' height='12' viewBox='0 0 24 24' fill='none' stroke='%23FFFFFF99' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='m6 9 6 6 6-6'/%3E%3C/svg%3E\")",
+            backgroundRepeat: 'no-repeat',
+            backgroundPosition: 'right 0.55rem center',
+          }}
           value={intervalMs}
           onChange={(event) => onIntervalChange(Number(event.target.value))}
+          disabled={!isActive}
+          title="Capture interval"
         >
           {CAPTURE_INTERVAL_OPTIONS.map((option) => (
-            <option key={option.value} value={option.value}>
+            <option key={option.value} value={option.value} className="bg-navy-950 text-white">
               {option.label}
             </option>
           ))}
         </select>
-        <p className="text-[10px] leading-relaxed text-muted">
-          Requests run only while the camera is active and the tab is visible.
-        </p>
+
       </div>
-    </section>
+    </div>
   );
 }

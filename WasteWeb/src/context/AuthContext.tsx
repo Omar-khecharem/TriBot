@@ -7,6 +7,7 @@ import {
   useState,
   type ReactNode,
 } from 'react';
+import { useQueryClient } from '@tanstack/react-query';
 import { verifyCredentials } from '../services/auth';
 import { clearAuthHeader, setAuthHeader, UNAUTHORIZED_EVENT } from '../services/api';
 
@@ -20,6 +21,7 @@ interface AuthContextValue {
 const AuthContext = createContext<AuthContextValue | null>(null);
 
 export function AuthProvider({ children }: { children: ReactNode }) {
+  const queryClient = useQueryClient();
   const [username, setUsername] = useState<string | null>(null);
 
   const login = useCallback(async (nextUsername: string, password: string) => {
@@ -36,7 +38,8 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   const logout = useCallback(() => {
     clearAuthHeader();
     setUsername(null);
-  }, []);
+    queryClient.clear();
+  }, [queryClient]);
 
   useEffect(() => {
     const handleUnauthorized = () => logout();

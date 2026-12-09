@@ -6,19 +6,20 @@ import com.tribot.exception.ResourceNotFoundException;
 import com.tribot.model.Detection;
 import com.tribot.model.ReviewStatus;
 import com.tribot.model.WasteClass;
-import com.tribot.repository.DetectionRepository;
+import com.tribot.repository.DetectionStore;
 import org.springframework.stereotype.Service;
 
 import java.time.Instant;
+import java.util.Comparator;
 import java.util.List;
 
 @Service
 public class DetectionService {
 
-    private final DetectionRepository detectionRepository;
+    private final DetectionStore detectionRepository;
     private final ReviewProperties reviewProperties;
 
-    public DetectionService(DetectionRepository detectionRepository,
+    public DetectionService(DetectionStore detectionRepository,
                             ReviewProperties reviewProperties) {
         this.detectionRepository = detectionRepository;
         this.reviewProperties = reviewProperties;
@@ -67,6 +68,7 @@ public class DetectionService {
         }
 
         detection.setReviewStatus(reviewStatus);
+        detection.setReviewedAt(reviewStatus == ReviewStatus.PENDING ? null : Instant.now());
         return detectionRepository.update(detection);
     }
 
@@ -86,10 +88,25 @@ public class DetectionService {
                 .toList();
     }
 
+    public List<Detection> getReviewHistory(int limit) {
+        if (limit < 1 || limit > 50) {
+            throw new IllegalArgumentException("La limite doit être comprise entre 1 et 50");
+        }
+        return detectionRepository.findAll().stream()
+                .filter(detection -> detection.getReviewedAt() != null)
+                .sorted(Comparator.comparing(Detection::getReviewedAt).reversed())
+                .limit(limit)
+                .toList();
+    }
+
     public void deleteDetection(Long id) {
         if (!detectionRepository.deleteById(id)) {
             throw new ResourceNotFoundException("Détection introuvable pour l'id " + id);
         }
+    }
+
+    public void deleteAllDetections() {
+        detectionRepository.deleteAll();
     }
 
     public DetectionStatistics getGlobalStatistics() {

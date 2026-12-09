@@ -9,8 +9,10 @@ public class VisionProperties {
 
     private String baseUrl = "http://localhost:8000";
     private String detectPath = "/api/inference/detect";
+    private String healthPath = "/health";
     private Duration connectTimeout = Duration.ofSeconds(2);
     private Duration readTimeout = Duration.ofSeconds(30);
+    private Duration healthReadTimeout = Duration.ofSeconds(3);
 
     public String getBaseUrl() {
         return baseUrl;
@@ -28,6 +30,14 @@ public class VisionProperties {
         this.detectPath = detectPath;
     }
 
+    public String getHealthPath() {
+        return healthPath;
+    }
+
+    public void setHealthPath(String healthPath) {
+        this.healthPath = healthPath;
+    }
+
     public Duration getConnectTimeout() {
         return connectTimeout;
     }
@@ -42,5 +52,13 @@ public class VisionProperties {
 
     public void setReadTimeout(Duration readTimeout) {
         this.readTimeout = readTimeout;
+    }
+
+    public Duration getHealthReadTimeout() {
+        return healthReadTimeout;
+    }
+
+    public void setHealthReadTimeout(Duration healthReadTimeout) {
+        this.healthReadTimeout = healthReadTimeout;
     }
 }

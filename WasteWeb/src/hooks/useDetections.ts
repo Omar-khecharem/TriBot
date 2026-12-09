@@ -1,79 +1,36 @@
-import { useCallback, useEffect, useRef, useState } from 'react';
+import { useCallback, useMemo } from 'react';
+import { useQuery } from '@tanstack/react-query';
 import type { Detection, DetectionFilters } from '../types/detection';
 import { getDetections } from '../services/detections';
-import { DATA_CHANGED_EVENT } from '../services/api';
+import { detectionKeys, normalizeDetectionFilters } from '../lib/queryClient';
 import { getApiErrorMessage } from '../utils/errors';
 
-const POLL_INTERVAL = 15000;
-
-type LoadMode = 'initial' | 'refresh' | 'poll';
+const EMPTY_DETECTIONS: Detection[] = [];
+const REFETCH_INTERVAL = 20000;
 
 export function useDetections(filters: DetectionFilters = {}) {
-  const { classPredicted, reviewStatus } = filters;
-  const [data, setData] = useState<Detection[]>([]);
-  const [loading, setLoading] = useState(true);
-  const [refreshing, setRefreshing] = useState(false);
-  const [error, setError] = useState<string | null>(null);
-  const [lastUpdated, setLastUpdated] = useState<Date | null>(null);
-  const requestIdRef = useRef(0);
-
-  const run = useCallback(
-    async (mode: LoadMode) => {
-      const requestId = ++requestIdRef.current;
-
-      if (mode === 'initial') {
-        setLoading(true);
-      }
-      if (mode === 'refresh') {
-        setRefreshing(true);
-      }
-
-      try {
-        const items = await getDetections({ classPredicted, reviewStatus });
-        if (requestId !== requestIdRef.current) {
-          return;
-        }
-        setData(items);
-        setError(null);
-        setLastUpdated(new Date());
-      } catch (requestError) {
-        if (requestId === requestIdRef.current) {
-          setError(getApiErrorMessage(requestError));
-        }
-      } finally {
-        if (requestId === requestIdRef.current) {
-          setLoading(false);
-          setRefreshing(false);
-        }
-      }
-    },
-    [classPredicted, reviewStatus],
+  const normalizedFilters = useMemo(
+    () => normalizeDetectionFilters(filters),
+    [filters.classPredicted, filters.reviewStatus],
   );
 
-  useEffect(() => {
-    setData([]);
-    void run('initial');
+  const query = useQuery({
+    queryKey: detectionKeys.list(normalizedFilters),
+    queryFn: () => getDetections(normalizedFilters),
+    staleTime: 10000,
+    refetchInterval: REFETCH_INTERVAL,
+  });
 
-    const interval = window.setInterval(() => {
-      if (document.visibilityState === 'visible') {
-        void run('poll');
-      }
-    }, POLL_INTERVAL);
+  const refresh = useCallback(async () => {
+    await query.refetch();
+  }, [query.refetch]);
 
-    const handleDataChanged = () => {
-      void run('poll');
-    };
-
-    window.addEventListener(DATA_CHANGED_EVENT, handleDataChanged);
-
-    return () => {
-      requestIdRef.current += 1;
-      window.clearInterval(interval);
-      window.removeEventListener(DATA_CHANGED_EVENT, handleDataChanged);
-    };
-  }, [run]);
-
-  const refresh = useCallback(() => run('refresh'), [run]);
-
-  return { data, loading, refreshing, error, lastUpdated, refresh };
+  return {
+    data: query.data ?? EMPTY_DETECTIONS,
+    loading: query.isPending,
+    refreshing: query.isFetching && !query.isPending,
+    error: query.error ? getApiErrorMessage(query.error) : null,
+    lastUpdated: query.dataUpdatedAt > 0 ? new Date(query.dataUpdatedAt) : null,
+    refresh,
+  };
 }

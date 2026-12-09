@@ -15,7 +15,8 @@ public record DetectionResponse(
         String bbox,
         String imageCropUrl,
         ReviewStatus reviewStatus,
-        WasteClass classConfirmed
+        WasteClass classConfirmed,
+        Instant reviewedAt
 ) {
 
     public static DetectionResponse from(Detection detection) {
@@ -28,7 +29,8 @@ public record DetectionResponse(
                 detection.getBbox(),
                 detection.getImageCropUrl(),
                 detection.getReviewStatus(),
-                detection.getClassConfirmed()
+                detection.getClassConfirmed(),
+                detection.getReviewedAt()
         );
     }
 }

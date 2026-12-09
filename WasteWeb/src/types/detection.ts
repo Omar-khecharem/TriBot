@@ -12,6 +12,7 @@ export interface Detection {
   imageCropUrl: string | null;
   reviewStatus: ReviewStatus;
   classConfirmed: WasteClass | null;
+  reviewedAt: string | null;
 }
 
 export interface DetectionStatistics {

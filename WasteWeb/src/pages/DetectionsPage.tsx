@@ -18,11 +18,14 @@ import { DetectionsFilterBar } from '../components/DetectionsFilterBar';
 import { DetectionTable } from '../components/DetectionTable';
 import { DetectionDrawer } from '../components/DetectionDrawer';
 import { useDetections } from '../hooks/useDetections';
+import { useDetection } from '../hooks/useDetection';
+import {
+  useDeleteDetectionMutation,
+  useReviewDetectionMutation,
+} from '../hooks/useDetectionMutations';
 import { useDebouncedValue } from '../hooks/useDebouncedValue';
 import { usePageTitle } from '../hooks/usePageTitle';
 import { useToast } from '../context/ToastContext';
-import { deleteDetection, updateDetectionReview } from '../services/detections';
-import { notifyDataChanged } from '../services/api';
 import type { Detection, ReviewStatus, WasteClass } from '../types/detection';
 import type { SortOption } from '../utils/constants';
 import { formatDateTime, formatNumber, relativeTime } from '../utils/format';
@@ -60,6 +63,11 @@ export function DetectionsPage() {
   );
 
   const { data, loading, refreshing, error, lastUpdated, refresh } = useDetections(filters);
+  const reviewMutation = useReviewDetectionMutation();
+  const deleteMutation = useDeleteDetectionMutation();
+  const selectedFromList = data.find((detection) => detection.id === selectedId) ?? null;
+  const { data: selectedDetail } = useDetection(selectedId, selectedFromList);
+  const selectedDetection = selectedDetail ?? selectedFromList;
 
   const processed = useMemo(() => {
     const query = debouncedSearch.trim().toLowerCase();
@@ -89,7 +97,6 @@ export function DetectionsPage() {
   const totalPages = Math.max(1, Math.ceil(processed.length / PAGE_SIZE));
   const safePage = Math.min(page, totalPages);
   const visibleDetections = processed.slice((safePage - 1) * PAGE_SIZE, safePage * PAGE_SIZE);
-  const selectedDetection = data.find((detection) => detection.id === selectedId) ?? null;
   const pendingInView = data.filter((detection) => detection.reviewStatus === 'PENDING').length;
   const hasActiveFilters = Boolean(search || classFilter || statusFilter || sort !== 'newest');
 
@@ -112,8 +119,10 @@ export function DetectionsPage() {
     setReviewingId(detection.id);
 
     try {
-      await updateDetectionReview(detection.id, { reviewStatus: status, classConfirmed });
-      notifyDataChanged();
+      await reviewMutation.mutateAsync({
+        id: detection.id,
+        payload: { reviewStatus: status, classConfirmed },
+      });
       setSelectedId(null);
       pushToast({
         tone: 'success',
@@ -141,8 +150,7 @@ export function DetectionsPage() {
     setDeleting(true);
 
     try {
-      await deleteDetection(deleteTarget.id);
-      notifyDataChanged();
+      await deleteMutation.mutateAsync(deleteTarget.id);
       if (selectedId === deleteTarget.id) {
         setSelectedId(null);
       }

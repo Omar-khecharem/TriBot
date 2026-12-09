@@ -6,11 +6,11 @@ import { useOperations } from '../context/OperationsContext';
 import { formatDate, initials } from '../utils/format';
 
 const pageNames: Record<string, string> = {
-  '/': 'Overview',
-  '/live': 'Live Camera',
+  '/': 'Live Operations',
   '/detections': 'Detections',
   '/review': 'Review Center',
   '/analytics': 'Analytics',
+  '/system': 'System Monitor',
 };
 
 interface TopBarProps {

@@ -30,6 +30,13 @@ export async function getStatistics(): Promise<DetectionStatistics> {
   return data;
 }
 
+export async function getReviewHistory(limit = 8): Promise<Detection[]> {
+  const { data } = await api.get<Detection[]>('/api/detections/history', {
+    params: { limit },
+  });
+  return data;
+}
+
 export async function updateDetectionReview(
   id: number,
   payload: DetectionUpdateRequest,
@@ -40,4 +47,8 @@ export async function updateDetectionReview(
 
 export async function deleteDetection(id: number): Promise<void> {
   await api.delete(`/api/detections/${id}`);
+}
+
+export async function deleteAllDetections(): Promise<void> {
+  await api.delete('/api/detections');
 }

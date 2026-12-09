@@ -4,11 +4,11 @@ import { Loader2 } from 'lucide-react';
 import { AppShell } from './layouts/AppShell';
 import { LoginPage } from './pages/LoginPage';
 import { OverviewPage } from './pages/OverviewPage';
-import { LiveCameraPage } from './pages/LiveCameraPage';
 import { DetectionsPage } from './pages/DetectionsPage';
 import { ReviewPage } from './pages/ReviewPage';
 import { NotFoundPage } from './pages/NotFoundPage';
 import { OperationsProvider } from './context/OperationsContext';
+import { LiveOperationsProvider } from './context/LiveOperationsContext';
 import { useAuth } from './context/AuthContext';
 import { ToastViewport } from './components/ui/ToastViewport';
 
@@ -16,12 +16,16 @@ const AnalyticsPage = lazy(() =>
   import('./pages/AnalyticsPage').then((module) => ({ default: module.AnalyticsPage })),
 );
 
+const SystemMonitorPage = lazy(() =>
+  import('./pages/SystemMonitorPage').then((module) => ({ default: module.SystemMonitorPage })),
+);
+
 function PageFallback() {
   return (
     <div className="flex min-h-[420px] items-center justify-center">
       <div className="flex items-center gap-3 text-muted">
         <Loader2 className="h-4 w-4 animate-spin" aria-hidden="true" />
-        <span className="font-mono text-[10px] uppercase tracking-[0.16em]">Preparing analytics</span>
+        <span className="font-mono text-[10px] uppercase tracking-[0.16em]">Preparing workspace</span>
       </div>
     </div>
   );
@@ -64,13 +68,15 @@ export default function App() {
           element={
             <RequireAuth>
               <OperationsProvider>
-                <AppShell />
+                <LiveOperationsProvider>
+                  <AppShell />
+                </LiveOperationsProvider>
               </OperationsProvider>
             </RequireAuth>
           }
         >
           <Route index element={<OverviewPage />} />
-          <Route path="live" element={<LiveCameraPage />} />
+          <Route path="live" element={<Navigate to="/" replace />} />
           <Route path="detections" element={<DetectionsPage />} />
           <Route path="review" element={<ReviewPage />} />
           <Route
@@ -78,6 +84,14 @@ export default function App() {
             element={
               <Suspense fallback={<PageFallback />}>
                 <AnalyticsPage />
+              </Suspense>
+            }
+          />
+          <Route
+            path="system"
+            element={
+              <Suspense fallback={<PageFallback />}>
+                <SystemMonitorPage />
               </Suspense>
             }
           />

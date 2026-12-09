@@ -1,13 +1,5 @@
 import { NavLink } from 'react-router-dom';
-import {
-  BarChart3,
-  Camera,
-  LayoutDashboard,
-  LogOut,
-  ScanLine,
-  ShieldCheck,
-  X,
-} from 'lucide-react';
+import { Activity, BarChart3, LayoutDashboard, LogOut, ScanLine, ShieldCheck, X } from 'lucide-react';
 import { Logo } from './Logo';
 import { useAuth } from '../context/AuthContext';
 import { useOperations } from '../context/OperationsContext';
@@ -15,11 +7,11 @@ import { formatNumber, initials } from '../utils/format';
 import { cn } from '../utils/cn';
 
 const navigation = [
-  { to: '/', label: 'Overview', icon: LayoutDashboard, end: true },
-  { to: '/live', label: 'Live Camera', icon: Camera, end: false },
+  { to: '/', label: 'Live Operations', icon: LayoutDashboard, end: true },
   { to: '/detections', label: 'Detections', icon: ScanLine, end: false },
   { to: '/review', label: 'Review Center', icon: ShieldCheck, end: false },
   { to: '/analytics', label: 'Analytics', icon: BarChart3, end: false },
+  { to: '/system', label: 'System Monitor', icon: Activity, end: false },
 ];
 
 interface SidebarProps {

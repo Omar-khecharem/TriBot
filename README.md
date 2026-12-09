@@ -1,517 +1,285 @@
 # TriBot — Plateforme de détection et de supervision du tri des déchets
 
-TriBot est une plateforme complète de **détection, de revue et de supervision** du tri industriel des déchets. Elle réunit trois briques complémentaires :
+TriBot est une plateforme complète de **détection en temps réel**, de **revue humaine** et de **supervision** du tri des déchets. Elle combine trois services :
 
-| Partie | Rôle | Technologie |
-|---|---|---|
-| `WasteDetection/` | Entraînement et inférence du modèle de vision (détection des déchets) | Python, Ultralytics YOLOv8, PyTorch, OpenCV |
-| `WasteAPI/` | API REST sécurisée, règles métier, stockage et statistiques | Java 17, Spring Boot 3.3.5, Spring Security |
-| `WasteWeb/` | Poste d'opération web (tableau de bord, revue, analytics) | React 18, TypeScript, Vite, Tailwind CSS |
+| Service | Rôle | Technologie | Port |
+|---|---|---|---|
+| `WasteDetection/` | Modèle de vision (détection des déchets) + service d'inférence | Python, FastAPI, Ultralytics YOLOv8, OpenCV | `8000` |
+| `WasteAPI/` | API REST sécurisée, règles métier, persistance, statistiques | Java 17+, Spring Boot 3.3.5, Spring Security, H2 | `8080` |
+| `WasteWeb/` | Poste d'opération web (caméra live, registre, revue, analytics) | React 18, TypeScript, Vite, Tailwind CSS | `5173` |
 
-Le projet suit une logique de **séparation des responsabilités** : le modèle de vision *produit* des détections, le backend les *expose et les gère*, et le frontend les *consomme et les rend exploitables* par un opérateur humain.
+Dépôt GitHub : **https://github.com/Omar-khecharem/TriBot**
 
 ---
 
 ## Sommaire
 
-1. [Vue d'ensemble et flux de données](#1-vue-densemble-et-flux-de-données)
-2. [Les trois parties du projet](#2-les-trois-parties-du-projet)
-   - [2.1 WasteDetection — moteur de vision](#21-wastedetection--moteur-de-vision)
-   - [2.2 Backend — API et règles métier](#22-backend--api-et-règles-métier)
-   - [2.3 Frontend — poste d'opération](#23-frontend--poste-dopération)
-3. [Relations entre les parties](#3-relations-entre-les-parties)
-4. [Contrat de données partagé](#4-contrat-de-données-partagé)
-5. [Règles métier](#5-règles-métier)
-6. [API REST](#6-api-rest)
-7. [Configuration](#7-configuration)
-8. [Prérequis](#8-prérequis)
-9. [Installation et démarrage](#9-installation-et-démarrage)
-10. [Tests et build](#10-tests-et-build)
-11. [Arborescence du projet](#11-arborescence-du-projet)
-12. [Dépannage](#12-dépannage)
-13. [Sécurité et limites](#13-sécurité-et-limites)
-14. [Pistes d'évolution](#14-pistes-dévolution)
+1. [Fonctionnalités](#1-fonctionnalités)
+2. [Architecture et flux de données](#2-architecture-et-flux-de-données)
+3. [Prérequis](#3-prérequis)
+4. [Installation pas à pas (débutant)](#4-installation-pas-à-pas-débutant)
+5. [Démarrage rapide (run-all.bat)](#5-démarrage-rapide-run-allbat)
+6. [Démarrage manuel (3 terminaux)](#6-démarrage-manuel-3-terminaux)
+7. [Compte de démonstration](#7-compte-de-démonstration)
+8. [Configuration](#8-configuration)
+9. [Utiliser l'application](#9-utiliser-lapplication)
+10. [API REST](#10-api-rest)
+11. [Tests et build](#11-tests-et-build)
+12. [Structure du projet](#12-structure-du-projet)
+13. [Dépannage](#13-dépannage)
+14. [Publier / mettre à jour le projet sur GitHub](#14-publier--mettre-à-jour-le-projet-sur-github)
+15. [Sécurité et limites](#15-sécurité-et-limites)
 
 ---
 
-## 1. Vue d'ensemble et flux de données
+## 1. Fonctionnalités
+
+- **Détection live par webcam** : le navigateur capture des images, les envoie au backend, qui les transmet au service Python YOLOv8.
+- **Suivi des objets (tracking)** : chaque objet détecté reçoit un identifiant suivi dans le temps.
+- **Vignettes de détection** : chaque objet enregistré conserve son image recadrée (data URL JPEG stockée en base).
+- **Registre des détections** : recherche, filtres par matière et par statut, tri, pagination, détail.
+- **Revue humaine** : valider, rejeter ou corriger la matière d'une détection.
+- **Historique des décisions** : liste des dernières décisions avec heure et vignette.
+- **Suppression de l'historique** : bouton « Clear history » pour effacer toutes les détections et décisions.
+- **Analytics** : répartition des matières, activité, distribution de confiance, indicateurs de qualité.
+- **Monitoring système** : état des services (Python, backend, base de données).
+- **Persistance réelle** : base H2 sur fichier, les données survivent au redémarrage.
+
+---
+
+## 2. Architecture et flux de données
 
 ```text
- ┌──────────────────────────────────────────────────────────────────────┐
- │                       WasteDetection (Python / YOLOv8)                 │
- │                                                                        │
- │  prepare_dataset.py ──► dataset nettoyé ──► waste_detection.py         │
- │                                              (train / validate / detect)│
- │  webcam_unknown.py ──► inférence temps réel sur webcam                 │
- │                                                                        │
- │  Sortie : classe (glass / metal / plastic), confiance, bbox            │
- └───────────────────────────────┬────────────────────────────────────────┘
-                                 │
-             (aujourd'hui : intégration MANUELLE via POST /api/detections)
-                                 ▼
- ┌──────────────────────────────────────────────────────────────────────┐
- │                        Backend (Spring Boot :8080)                     │
- │                                                                        │
- │  SecurityConfig (HTTP Basic + CORS)                                    │
- │      │                                                                 │
- │  DetectionController ──► DetectionService ──► DetectionRepository      │
- │   /api/detections           règles métier        stockage en mémoire    │
- │                                                                        │
- │  Modèle : Detection, WasteClass (PLASTIC/METAL/GLASS/UNKNOWN),         │
- │           ReviewStatus (PENDING/VALIDATED/REJECTED)                    │
- └───────────────────────────────┬────────────────────────────────────────┘
-                                 │  JSON over HTTP (Basic Auth)
-                                 ▼
- ┌──────────────────────────────────────────────────────────────────────┐
- │                        Frontend (React/Vite :5173)                     │
- │                                                                        │
- │  LoginPage ──► AuthContext (identifiants en mémoire)                   │
- │  OperationsContext ──► polling 15 s + événement "tribot:data-changed"  │
- │  Pages : Overview · Detections · Review Center · Analytics             │
- │  Services Axios : api.ts · detections.ts · auth.ts                     │
- └──────────────────────────────────────────────────────────────────────┘
+┌────────────────────────────┐   images (webcam)   ┌────────────────────────────┐
+│  WasteWeb (React, :5173)   │ ──────────────────► │  WasteAPI (Spring, :8080)  │
+│  caméra + suivi + revue    │ ◄────────────────── │  règles métier + H2        │
+└────────────────────────────┘   JSON (Basic Auth) └─────────────┬──────────────┘
+                                                                  │ multipart
+                                                                  ▼
+                                                   ┌────────────────────────────┐
+                                                   │ WasteDetection (:8000)     │
+                                                   │ FastAPI + YOLOv8           │
+                                                   └────────────────────────────┘
 ```
 
-**Flux résumé :**
-
-1. Le modèle YOLOv8 est entraîné sur un dataset `glass / metal / plastic`.
-2. À l'inférence, il renvoie une classe, un score de confiance et une boîte englobante (`bbox`).
-3. Ces informations sont transformées en *détection* puis envoyées au backend via `POST /api/detections`.
-4. Le backend applique automatiquement les règles de revue (classe `UNKNOWN` ou confiance faible → `PENDING`).
-5. Le frontend interroge l'API, affiche les détections, permet à un opérateur de **valider / rejeter / corriger** et recalcule les statistiques.
-
-> **Point clé :** il n'existe pas encore de script automatique qui envoie les détections du modèle Python vers l'API. Le pont entre `WasteDetection/` et `WasteAPI/` est **manuel** (appel `POST /api/detections`). Voir [section 3](#3-relations-entre-les-parties) et [section 14](#14-pistes-dévolution).
+- Le **frontend** ne parle jamais directement au modèle Python.
+- Le **backend** est le seul service qui persiste les données (base H2 dans `WasteAPI/data/`).
+- Le **service Python** est sans état : il reçoit une image et renvoie les prédictions.
 
 ---
 
-## 2. Les trois parties du projet
+## 3. Prérequis
 
-### 2.1 WasteDetection — moteur de vision
+Un PC Windows 10/11 suffit. Il n'est **pas nécessaire** d'installer Maven : le projet embarque le *Maven Wrapper* (`mvnw.cmd`).
 
-Dossier `WasteDetection/`. Il s'agit de la brique **intelligence artificielle** : préparation des données, entraînement, validation et inférence.
-
-#### Scripts
-
-| Fichier | Rôle |
-|---|---|
-| `prepare_dataset.py` | Nettoie et réorganise un dataset Roboflow (`glass-metal-plastic.v3i.yolov8`) en un dataset YOLO propre avec split stratifié train/valid/test (80/10/10). Convertit les annotations polygone en boîtes englobantes et valide les coordonnées. |
-| `waste_detection.py` | Script principal en ligne de commande avec 3 modes : `train`, `validate`, `detect`. |
-| `webcam_unknown.py` | Inférence temps réel sur webcam avec OpenCV. Toute détection sous le seuil de confiance (75 %) est étiquetée `UNKNOWN`. |
-| `yolov8n.pt` | Poids pré-entraînés YOLOv8 Nano servant de base au transfert d'apprentissage. |
-
-#### Dataset et classes
-
-- Classes attendues (exactement 3) : `0: glass`, `1: metal`, `2: plastic`.
-- Le script `prepare_dataset.py` produit un dossier `glass-metal-plastic.yolov8_clean/` avec `train/`, `valid/`, `test/` et un `data.yaml`.
-- Le dossier source du dataset **n'est pas versionné** : il doit être fourni avant l'entraînement.
-
-#### Entraînement (`waste_detection.py`)
-
-Configuration par défaut (dans le script) :
-
-```python
-MODEL_NAME = "yolov8n.pt"
-EPOCHS     = 30
-IMAGE_SIZE = 416
-BATCH_SIZE = 4
-CONFIDENCE = 0.50
-DEVICE     = "cpu"   # "0" si GPU NVIDIA disponible
-```
-
-Entraînement réel constaté (fichier `runs/detect/runs/waste_detection_final/args.yaml`) : `yolov8n`, **40 époques**, `imgsz=416`, `batch=4`, `device=cpu`, `patience=10`, `optimizer=auto`, augmentation Mosaic/HSV/flip activée.
-
-Performance finale du modèle (dernière ligne de `results.csv`) :
-
-| Métrique | Valeur |
-|---|---|
-| Precision | ~0.954 |
-| Recall | ~0.984 |
-| mAP@50 | ~0.995 |
-| mAP@50-95 | ~0.947 |
-
-#### Modes du script
-
-```powershell
-# Entraîner
-python waste_detection.py train
-
-# Valider le meilleur modèle
-python waste_detection.py validate
-
-# Détecter sur une image, une vidéo ou la webcam (0)
-python waste_detection.py detect --source 0
-```
-
-#### Inférence webcam
-
-`webcam_unknown.py` applique un double seuil :
-
-- `conf=0.10` pour récupérer toutes les boîtes candidates,
-- puis `CONFIDENCE_THRESHOLD = 0.75` : en dessous, le label devient `UNKNOWN` (affiché en rouge), sinon la classe du modèle (affichée en vert).
-
-> ⚠️ Le chemin du modèle est codé en dur (`/home/mayssa/...`) : à adapter sous Windows, par exemple :
-> `MODEL_PATH = "runs/detect/runs/waste_detection_final/weights/best.pt"`.
-
-#### Sorties
-
-- Poids : `runs/detect/runs/waste_detection_final/weights/best.pt` et `last.pt`.
-- Courbes et matrices : `results.png`, `BoxF1_curve.png`, `confusion_matrix.png`, etc.
-- Détections sauvegardées : `runs/detect/predict*/`.
-
----
-
-### 2.2 Backend — API et règles métier
-
-Dossier `WasteAPI/`. Application **Spring Boot** exposant une API REST sécurisée par HTTP Basic, avec stockage **en mémoire** (aucune base de données).
-
-#### Structure Java (`com.tribot`)
-
-| Package | Classes | Rôle |
-|---|---|---|
-| `config` | `SecurityConfig`, `OpenApiConfig` | Sécurité HTTP Basic, CORS, documentation OpenAPI/Swagger |
-| `controller` | `DetectionController` | Endpoints REST `/api/detections` |
-| `service` | `DetectionService` | Règles métier, revue automatique, statistiques |
-| `repository` | `DetectionRepository` | Stockage `ConcurrentHashMap` + index `trackingId` |
-| `model` | `Detection`, `WasteClass`, `ReviewStatus` | Modèle de domaine |
-| `dto` | `DetectionRequest`, `DetectionResponse`, `DetectionUpdateRequest`, `DetectionStatistics`, `ApiError` | Contrats d'entrée/sortie |
-| `exception` | `GlobalExceptionHandler`, `ResourceNotFoundException`, `DuplicateTrackingIdException` | Gestion centralisée des erreurs |
-
-#### Points d'architecture
-
-- **Stockage volatile** : `DetectionRepository` conserve les données dans des `ConcurrentHashMap`. Tout redémarrage vide les données.
-- **Unicité** : `trackingId` est unique (index dédié) ; un doublon lève `DuplicateTrackingIdException` (HTTP 409).
-- **Création** : l'`id` est auto-incrémenté (`AtomicLong`), le `timestamp` est posé à `Instant.now()` s'il est absent.
-- **Revue automatique** : à la création/mise à jour, `applyAutomaticReviewStatus` décide du statut (voir [section 5](#5-règles-métier)).
-- **Validation** : Bean Validation (`@NotBlank`, `@NotNull`, `@DecimalMin/Max`, `@Size`) + validations défensives dans le service.
-- **Sécurité** : HTTP Basic sans état (`STATELESS`), CSRF désactivé, Swagger ouvert, `/api/**` authentifié.
-- **CORS** : origines `http://localhost:*` et `http://127.0.0.1:*`, méthodes GET/POST/PUT/DELETE/OPTIONS, en-tête `Location` exposé.
-- **Erreurs** : `GlobalExceptionHandler` renvoie un objet `ApiError` homogène (timestamp, status, error, message, path).
-
-#### Identifiants de développement
-
-Définis dans `SecurityConfig.java` :
-
-```text
-Utilisateur : operateur
-Mot de passe : tri2026
-```
-
-> Valeurs de démonstration, à externaliser et remplacer avant tout déploiement réel.
-
----
-
-### 2.3 Frontend — poste d'opération
-
-Dossier `WasteWeb/`. Application **React + TypeScript** (Vite) offrant un poste d'opération complet. Aucune donnée fictive : tout provient de l'API.
-
-#### Pages
-
-| Route | Page | Description |
-|---|---|---|
-| `/login` | `LoginPage` | Connexion opérateur, vérification des identifiants contre l'API |
-| `/` | `OverviewPage` | Volume total, répartition matière, charge de revue, qualité du signal, activité récente |
-| `/detections` | `DetectionsPage` | Registre : recherche, filtres, tri, pagination, tiroir de détail, validation, rejet, suppression |
-| `/review` | `ReviewPage` | File des détections `PENDING`, sélection de la classe confirmée, validation/rejet |
-| `/analytics` | `AnalyticsPage` | Camembert matière, volume 7 jours, distribution de confiance, indicateurs de qualité (chargé en lazy) |
-
-#### Architecture frontend
-
-| Dossier | Contenu |
-|---|---|
-| `services/` | `api.ts` (instance Axios, événements, auth header), `detections.ts` (appels API), `auth.ts` (vérification des identifiants) |
-| `context/` | `AuthContext` (session), `OperationsContext` (statistiques globales), `ToastContext` (notifications) |
-| `hooks/` | `useDetections`, `useStatistics` (polling 15 s), `useDebouncedValue`, `usePageTitle` |
-| `components/` | `DetectionTable`, `DetectionDrawer`, `DetectionsFilterBar`, `ReviewControls`, `Sidebar`, `TopBar`, composants `ui/` |
-| `layouts/` | `AppShell` (coquille de navigation) |
-| `pages/` | Les 5 pages ci-dessus |
-| `types/` | `detection.ts` (contrats TypeScript alignés sur le backend) |
-| `utils/` | `constants.ts` (matières, statuts, seuils), `format.ts`, `errors.ts`, `cn.ts` |
-
-#### Mécanique de synchronisation
-
-- **Polling** : `useDetections` et `useStatistics` rechargent les données toutes les **15 secondes** (uniquement si l'onglet est visible).
-- **Événement `tribot:data-changed`** : après une action (validation, rejet, suppression), le frontend déclenche un rechargement immédiat via `notifyDataChanged()`.
-- **Événement `tribot:unauthorized`** : toute réponse `401` est interceptée par Axios, vide la session et renvoie au login.
-- **Annulation des requêtes obsolètes** : un `requestId` croissant empêche les réponses périmées d'écraser l'état.
-- **Aucune persistance** : les identifiants restent en mémoire, rien n'est écrit dans `localStorage`.
-
----
-
-## 3. Relations entre les parties
-
-Cette section décrit précisément **comment les trois briques se parlent** et où se situent les frontières.
-
-### 3.1 WasteDetection → Backend (IA → API)
-
-- **Nature du lien** : logique métier, pas d'appel réseau automatisé dans le code actuel.
-- **Point d'entrée** : `POST /api/detections` du backend.
-- **Transformation nécessaire** : le modèle sort `glass` / `metal` / `plastic` (minuscules) + `confidence` + `bbox` (`x1,y1,x2,y2`). Le backend attend un `WasteClass` **en majuscules** (`GLASS` / `METAL` / `PLASTIC` / `UNKNOWN`) et un `bbox` **texte**.
-- **Seuils différents** (important) :
-  - Modèle / webcam : `UNKNOWN` si `confidence < 0.75`.
-  - Backend : revue automatique si `classPredicted == UNKNOWN` **ou** `confidence < 0.60`.
-  - Frontend : constante d'affichage `CONFIDENCE_THRESHOLD = 0.6`.
-- **Conséquence** : un envoi manuel doit donc mapper la classe, formater le `bbox` en chaîne, et fournir un `trackingId` unique.
-
-Exemple de pont manuel (PowerShell) :
-
-```powershell
-$token   = [Convert]::ToBase64String([Text.Encoding]::UTF8.GetBytes('operateur:tri2026'))
-$headers = @{ Authorization = "Basic $token" }
-
-$body = @{
-  trackingId     = 'TRK-2026-0001'
-  classPredicted = 'PLASTIC'
-  confidence     = 0.92
-  bbox           = '120,80,240,320'
-  imageCropUrl   = 'https://example.com/crop.jpg'
-} | ConvertTo-Json
-
-Invoke-RestMethod -Uri 'http://localhost:8080/api/detections' `
-  -Method Post -Headers $headers -ContentType 'application/json' -Body $body
-```
-
-### 3.2 Backend ↔ Frontend (API ↔ UI)
-
-- **Transport** : HTTP/JSON via Axios, `baseURL = VITE_API_BASE_URL` (par défaut `http://localhost:8080`).
-- **Authentification** : HTTP Basic. Le frontend conserve `username`/`password` en mémoire et les injecte via `api.defaults.auth`.
-- **Sens backend → frontend** : `DetectionResponse` et `DetectionStatistics` sont consommés tels quels par les pages.
-- **Sens frontend → backend** : `DetectionUpdateRequest` (`reviewStatus`, `classConfirmed`) pour valider/rejeter, `DELETE` pour supprimer.
-- **Contrat typé** : `WasteWeb/src/types/detection.ts` reproduit exactement les DTO Java (`WasteClass`, `ReviewStatus`, `Detection`, `DetectionStatistics`).
-
-Correspondance des DTO :
-
-| Backend (Java) | Frontend (TypeScript) |
-|---|---|
-| `WasteClass` (`PLASTIC/METAL/GLASS/UNKNOWN`) | `type WasteClass` (identique) |
-| `ReviewStatus` (`PENDING/VALIDATED/REJECTED`) | `type ReviewStatus` (identique) |
-| `DetectionResponse` | `interface Detection` |
-| `DetectionStatistics` | `interface DetectionStatistics` |
-| `DetectionUpdateRequest` | `interface DetectionUpdateRequest` |
-| `ApiError` | `interface ApiError` |
-
-### 3.3 WasteDetection ↔ Frontend
-
-- **Lien indirect uniquement.** Le frontend ne parle jamais au modèle Python.
-- Les résultats du modèle doivent d'abord transiter par le backend (API) pour apparaître dans l'UI.
-- Les URLs d'image (`imageCropUrl`) fournies au backend sont affichées par le frontend avec un fallback si l'image est absente ou invalide (`DetectionThumb`).
-
-### 3.4 Vue synthétique des dépendances
-
-```text
-WasteDetection  ──(produit)──►  Détections brutes
-                                    │
-                                    │  (pont manuel : POST /api/detections)
-                                    ▼
-                               Backend REST
-                                    │
-                                    │  (HTTP + Basic Auth, polling 15 s)
-                                    ▼
-                                Frontend
-```
-
-**Dépendances techniques :**
-
-- Le frontend **dépend** du backend (sans lui : « Operations API unavailable »).
-- Le backend est **autonome** (il ne dépend pas du modèle pour fonctionner ; on peut créer des détections via l'API).
-- Le modèle est **autonome** (il peut tourner sans backend, en local, avec `webcam_unknown.py`).
-- Les trois partagent le **vocabulaire des classes** (`glass/metal/plastic` → `GLASS/METAL/PLASTIC`) et la notion de **seuil de confiance**.
-
----
-
-## 4. Contrat de données partagé
-
-### Objet Detection (réponse backend)
-
-```json
-{
-  "id": 1,
-  "timestamp": "2026-12-05T17:39:37Z",
-  "trackingId": "TRK-2026-0001",
-  "classPredicted": "PLASTIC",
-  "confidence": 0.92,
-  "bbox": "120,80,240,320",
-  "imageCropUrl": "https://example.com/crop.jpg",
-  "reviewStatus": "VALIDATED",
-  "classConfirmed": "PLASTIC"
-}
-```
-
-### Statistiques globales
-
-```json
-{
-  "totalDetections": 12,
-  "plasticCount": 6,
-  "metalCount": 4,
-  "glassCount": 2,
-  "pendingCount": 3
-}
-```
-
-### Enums
-
-```text
-WasteClass    : PLASTIC | METAL | GLASS | UNKNOWN
-ReviewStatus  : PENDING | VALIDATED | REJECTED
-```
-
----
-
-## 5. Règles métier
-
-À la création ou à la mise à jour d'une détection, le service applique automatiquement :
-
-| Condition | Statut résultant | `classConfirmed` |
-|---|---|---|
-| `classPredicted == UNKNOWN` | `PENDING` | `null` |
-| `confidence < 0.60` | `PENDING` | `null` |
-| Sinon (classe connue + confiance ≥ 0.60) | `VALIDATED` | `classPredicted` |
-
-Règles de revue manuelle (`PUT /api/detections/{id}`) :
-
-- **Validation** : la classe confirmée ne peut pas être `UNKNOWN` ; si `classConfirmed` est absente, on reprend `classPredicted`.
-- **Rejet** : le statut passe à `REJECTED` et `classConfirmed` est effacé (`null`).
-
-Validations obligatoires :
-
-- `trackingId` non vide et ≤ 64 caractères, **unique**.
-- `classPredicted` non nul.
-- `confidence` entre `0.0` et `1.0`.
-- `bbox` ≤ 255 caractères, `imageCropUrl` ≤ 512 caractères.
-
----
-
-## 6. API REST
-
-Toutes les routes `/api/**` exigent une authentification **HTTP Basic**.
-
-| Méthode | Route | Description | Codes |
+| Outil | Version conseillée | Téléchargement | Vérification |
 |---|---|---|---|
-| `GET` | `/api/detections` | Liste les détections (filtres optionnels `classPredicted`, `reviewStatus`) | 200, 400, 401 |
-| `GET` | `/api/detections/stats` | Statistiques globales | 200, 401 |
-| `GET` | `/api/detections/{id}` | Détail d'une détection | 200, 401, 404 |
-| `POST` | `/api/detections` | Crée une détection | 201, 400, 401, 409 |
-| `PUT` | `/api/detections/{id}` | Valide / rejette / corrige | 200, 400, 401, 404 |
-| `DELETE` | `/api/detections/{id}` | Supprime une détection | 204, 401, 404 |
+| Git | Dernière version | https://git-scm.com/download/win | `git --version` |
+| Node.js (inclut npm) | 20 LTS ou 22 LTS | https://nodejs.org/ | `node -v` et `npm -v` |
+| JDK (Java) | 17 ou 21 (21 conseillé) | https://adoptium.net/ | `java -version` |
+| Python | 3.10 à 3.13 (3.13 testé) | https://www.python.org/downloads/windows/ | `python --version` |
+| Webcam | — | — | Pour la détection live |
+| Éditeur (optionnel) | VS Code | https://code.visualstudio.com/ | — |
 
-Documentation interactive :
-
-- Swagger UI : `http://localhost:8080/swagger-ui/index.html`
-- OpenAPI JSON : `http://localhost:8080/v3/api-docs`
+> **Important Windows** : après chaque installation, **fermez puis rouvrez** PowerShell (ou le terminal) pour que les commandes soient reconnues.
 
 ---
 
-## 7. Configuration
+## 4. Installation pas à pas (débutant)
 
-| Élément | Valeur par défaut | Fichier |
-|---|---|---|
-| Port backend | `8080` | `WasteAPI/src/main/resources/application.yml` |
-| Port frontend | `5173` | `WasteWeb/vite.config.ts` |
-| URL API côté frontend | `http://localhost:8080` | `WasteWeb/.env` (`VITE_API_BASE_URL`) |
-| Utilisateur Basic | `operateur` | `WasteAPI/.../config/SecurityConfig.java` |
-| Mot de passe Basic | `tri2026` | `WasteAPI/.../config/SecurityConfig.java` |
-| CORS local | `http://localhost:*`, `http://127.0.0.1:*` | `SecurityConfig.java` |
-| Seuil de revue backend | `0.60` | `DetectionService.java` |
-| Seuil `UNKNOWN` webcam | `0.75` | `WasteDetection/webcam_unknown.py` |
-| Seuil d'inférence script | `0.50` | `WasteDetection/waste_detection.py` |
+Cette section suppose que vous partez d'un PC vierge. Suivez les étapes dans l'ordre.
 
-Fichier `WasteWeb/.env` (ignoré par Git) :
+### 4.1 Installer Git
+
+1. Téléchargez Git pour Windows : https://git-scm.com/download/win
+2. Lancez l'installateur et cliquez sur **Next** à chaque écran (les options par défaut conviennent).
+3. Ouvrez **PowerShell** et vérifiez :
+
+```powershell
+git --version
+```
+
+Vous devez voir quelque chose comme `git version 2.x.x`.
+
+### 4.2 Installer Node.js
+
+1. Téléchargez la version **LTS** : https://nodejs.org/
+2. Installez en laissant les options par défaut (npm est inclus).
+3. Fermez puis rouvrez PowerShell, puis vérifiez :
+
+```powershell
+node -v
+npm -v
+```
+
+> Si `npm` n'est pas reconnu, redémarrez le PC ou rouvrez le terminal.
+
+### 4.3 Installer Java (JDK 21)
+
+1. Téléchargez **Eclipse Temurin 21 (LTS)** : https://adoptium.net/
+2. Installez-le (notez le dossier d'installation, par exemple `C:\Program Files\Eclipse Adoptium\jdk-21.0.x-hotspot`).
+3. Vérifiez l'installation :
+
+```powershell
+java -version
+```
+
+La sortie doit indiquer une version `17` ou `21`. Si vous voyez `1.8` ou `1.7`, c'est un vieux Java : définissez `JAVA_HOME` (étape suivante).
+
+**Définir `JAVA_HOME` (fortement conseillé)** — adaptez le chemin :
+
+```powershell
+$env:JAVA_HOME = "C:\Program Files\Eclipse Adoptium\jdk-21.0.x-hotspot"
+$env:Path = "$env:JAVA_HOME\bin;$env:Path"
+java -version
+```
+
+Pour le rendre permanent (recommandé) :
+
+1. Ouvrez le menu Démarrer → tapez **variables d'environnement** → **Modifier les variables d'environnement système**.
+2. Cliquez sur **Variables d'environnement…**.
+3. Dans « Variables système », cliquez **Nouvelle…** :
+   - Nom : `JAVA_HOME`
+   - Valeur : le dossier du JDK (sans `\bin`).
+4. Sélectionnez la variable `Path` → **Modifier…** → **Nouveau** → saisissez `%JAVA_HOME%\bin` → **OK**.
+5. Fermez et rouvrez PowerShell, puis `java -version`.
+
+> Vous pouvez aussi utiliser un JDK fourni par VS Code (dossier `.jdks`), mais `JAVA_HOME` doit pointer vers un JDK **17+**.
+
+### 4.4 Installer Python
+
+1. Téléchargez Python 3.11, 3.12 ou 3.13 : https://www.python.org/downloads/windows/
+2. **Cochez impérativement** ✅ **« Add python.exe to PATH »** au premier écran, puis **Install Now**.
+3. Fermez et rouvrez PowerShell, puis vérifiez :
+
+```powershell
+python --version
+pip --version
+```
+
+> Si `python` ouvre le Microsoft Store, c'est le raccourci « App execution alias ». Désactivez-le dans **Paramètres → Applications → Paramètres avancés des applications → Alias d'exécution d'application**, puis réinstallez Python en cochant « Add to PATH ».
+
+### 4.5 Récupérer le projet
+
+**Option A — avec Git (recommandé)**
+
+```powershell
+cd "C:\Users\VotreNom\Desktop"
+git clone https://github.com/Omar-khecharem/TriBot.git
+cd TriBot
+```
+
+**Option B — sans Git**
+
+1. Ouvrez https://github.com/Omar-khecharem/TriBot
+2. Cliquez sur **Code → Download ZIP**
+3. Décompressez l'archive, puis ouvrez un terminal dans le dossier `TriBot`.
+
+### 4.6 Installer les dépendances Python
+
+Ouvrez PowerShell **dans le dossier du projet** :
+
+```powershell
+cd WasteDetection
+python -m venv .venv
+.\.venv\Scripts\Activate.ps1
+python -m pip install --upgrade pip
+python -m pip install -r requirements.txt
+```
+
+> Si PowerShell refuse d'activer l'environnement virtuel (« l'exécution de scripts est désactivée »), lancez une fois :
+>
+> ```powershell
+> Set-ExecutionPolicy -Scope CurrentUser -ExecutionPolicy RemoteSigned
+> ```
+>
+> Puis relancez `.\.venv\Scripts\Activate.ps1`.
+>
+> Sous `cmd.exe`, utilisez `.venv\Scripts\activate.bat`.
+
+Le modèle entraîné est déjà fourni à l'emplacement :
+`WasteDetection/runs/detect/runs/waste_detection_final/weights/best.pt`.
+Vous pouvez le remplacer ou définir `YOLO_MODEL_PATH` (voir [Configuration](#8-configuration)).
+
+### 4.7 Configurer le frontend
+
+Le fichier `WasteWeb/.env` indique l'adresse du backend. Créez-le à partir de l'exemple si nécessaire :
+
+```powershell
+cd ..\WasteWeb
+if (-not (Test-Path .env)) { Copy-Item .env.example .env }
+```
+
+Contenu attendu :
 
 ```dotenv
 VITE_API_BASE_URL=http://localhost:8080
 ```
 
-Après modification de `.env`, **redémarrer** `npm run dev`.
-
----
-
-## 8. Prérequis
-
-| Outil | Version conseillée | Vérification |
-|---|---|---|
-| JDK | 17+ (JDK 21 testé) | `java -version` |
-| Node.js | 18+ (Node 22 testé) | `node -v` |
-| npm | 9+ | `npm -v` |
-| Maven | Fourni par le wrapper | `.\mvnw.cmd -v` |
-| Python | 3.10+ | `python --version` |
-| GPU | Optionnel (CPU par défaut) | — |
-
-Le backend embarque le **Maven Wrapper** (`mvnw`, `mvnw.cmd`) : Maven global non nécessaire. Sous Windows PowerShell, utiliser `.\mvnw.cmd`.
-
----
-
-## 9. Installation et démarrage
-
-### 9.1 Modèle de vision (WasteDetection)
+### 4.8 Installer les dépendances Node (première fois)
 
 ```powershell
-Set-Location WasteDetection
-
-# (optionnel) créer et activer un environnement virtuel
-python -m venv venv
-.\venv\Scripts\Activate.ps1
-
-# installer les dépendances (ultralytics, opencv-python, pyyaml…)
-pip install ultralytics opencv-python pyyaml
-
-# 1) préparer le dataset (si le dossier source est présent)
-python prepare_dataset.py
-
-# 2) entraîner / valider / détecter
-python waste_detection.py train
-python waste_detection.py validate
-python waste_detection.py detect --source 0
-
-# inférence webcam avec étiquette UNKNOWN
-python webcam_unknown.py
+npm install
 ```
 
-> Le dataset source `glass-metal-plastic.v3i.yolov8/` n'est pas fourni dans le dépôt. Le modèle pré-entraîné final est disponible dans `runs/detect/runs/waste_detection_final/weights/best.pt`.
+---
 
-### 9.2 Service d'inférence Python
+## 5. Démarrage rapide (run-all.bat)
 
-Dans un nouveau terminal PowerShell, depuis la racine du dépôt :
+Le plus simple pour un débutant : **double-cliquez sur `run-all.bat`** à la racine du projet.
+
+Le script :
+
+1. détecte un environnement Python (`.venv`, `venv` ou Python global) ;
+2. détecte `JAVA_HOME` (JDK 21/20/17) ;
+3. installe `npm install` si `node_modules` est absent ;
+4. crée `WasteWeb/.env` s'il manque ;
+5. ouvre 3 fenêtres : **Python (8000)**, **Spring Boot (8080)**, **Vite (5173)** ;
+6. ouvre le navigateur sur http://localhost:5173.
+
+> Laissez les 3 fenêtres ouvertes. Fermer une fenêtre arrête le service correspondant.
+
+---
+
+## 6. Démarrage manuel (3 terminaux)
+
+Utile si vous voulez voir les logs ou relancer un service isolément.
+
+### Terminal 1 — Service d'inférence Python (port 8000)
 
 ```powershell
-Set-Location .\WasteDetection
-python -m venv .venv
+cd WasteDetection
 .\.venv\Scripts\Activate.ps1
-python -m pip install -r requirements.txt
 python inference_service.py
 ```
 
-Le service charge le modèle `runs/detect/runs/waste_detection_final/weights/best.pt` et écoute sur `http://127.0.0.1:8000`. Garder ce terminal ouvert.
+Attendu : le service charge le modèle et écoute sur `http://127.0.0.1:8000`.
+Vérification : ouvrez http://localhost:8000/health → `{"status":"ok", ...}`.
 
-### 9.3 Backend
-
-Dans un deuxième terminal PowerShell, depuis la racine du dépôt :
+### Terminal 2 — Backend Spring Boot (port 8080)
 
 ```powershell
-Set-Location .\WasteAPI
-$env:JAVA_HOME = "C:\Program Files\Java\jdk-21" # adapter au chemin du JDK 17+
+cd WasteAPI
+$env:JAVA_HOME = "C:\Program Files\Eclipse Adoptium\jdk-21.0.x-hotspot"  # adaptez
 $env:Path = "$env:JAVA_HOME\bin;$env:Path"
-.\mvnw.cmd '-Dmaven.test.skip=true' spring-boot:run
+.\mvnw.cmd -DskipTests spring-boot:run
 ```
 
-Le paramètre `maven.test.skip` évite la compilation de tests actuellement incompatibles avec les sources. Le backend est prêt quand les logs indiquent `Started TriBotApplication` :
+Attendu : `Started TriBotApplication` dans les logs.
 
-- API : `http://localhost:8080`
-- Swagger : `http://localhost:8080/swagger-ui/index.html`
+- API : http://localhost:8080
+- Swagger : http://localhost:8080/swagger-ui/index.html
 
-### 9.4 Frontend
-
-Dans un troisième terminal PowerShell, depuis la racine du dépôt :
+### Terminal 3 — Frontend Vite (port 5173)
 
 ```powershell
-Set-Location .\WasteWeb
-npm install
-if (-not (Test-Path .env)) { Copy-Item .env.example .env }
+cd WasteWeb
 npm run dev
 ```
 
-Ouvrir `http://localhost:5173` et se connecter avec `operateur` / `tri2026`.
+Ouvrez http://localhost:5173.
 
-### 9.5 Arrêter les serveurs
+### Arrêter les services
 
 `Ctrl+C` dans chaque terminal, ou :
 
@@ -522,118 +290,292 @@ Get-NetTCPConnection -LocalPort 8000,8080,5173 -State Listen -ErrorAction Silent
 
 ---
 
-## 10. Tests et build
+## 7. Compte de démonstration
 
-| Vérification | Commande | Attendu |
-|---|---|---|
-| Tests backend | `.\mvnw.cmd test` | Tests repository, service, controller, sécurité (dont CORS) — 0 échec |
-| Types frontend | `npm run typecheck` | Aucune erreur TypeScript |
-| Build frontend | `npm run build` | Build Vite réussi (`dist/`) |
-| Build backend | `.\mvnw.cmd clean package` | JAR dans `target/` |
-| Lancer le JAR | `java -jar target/tribot-backend-0.0.1-SNAPSHOT.jar` | Démarrage sur :8080 |
-
-Tests backend notables :
-
-- `DetectionRepositoryTest` : unicité du `trackingId`, CRUD.
-- `DetectionServiceTest` : règles de revue automatique et statistiques.
-- `DetectionControllerTest` : contrat REST et codes HTTP.
-- `SecurityConfigTest` : non-régression CORS et authentification.
-
----
-
-## 11. Arborescence du projet
+Défini dans `WasteAPI/src/main/java/com/tribot/config/SecurityConfig.java` :
 
 ```text
-WasteDetection/                       # racine du dépôt
-├── README.md                         # ce document
-│
-├── WasteDetection/                   # PARTIE 1 — IA / vision
-│   ├── prepare_dataset.py            # nettoyage + split du dataset
-│   ├── waste_detection.py            # train / validate / detect
-│   ├── webcam_unknown.py             # inférence webcam + UNKNOWN
-│   ├── yolov8n.pt                    # poids pré-entraînés
-│   ├── runs/                         # entraînements, courbes, poids, prédictions
-│   └── venv/                         # environnement Python (non versionné)
-│
-├── WasteAPI/                          # PARTIE 2 — API Spring Boot
-│   ├── pom.xml
-│   ├── mvnw / mvnw.cmd / .mvn/
-│   ├── README.md                     # doc détaillée backend+frontend
-│   └── src/
-│       ├── main/java/com/tribot/
-│       │   ├── TriBotApplication.java
-│       │   ├── config/               # Security, CORS, OpenAPI
-│       │   ├── controller/           # DetectionController
-│       │   ├── dto/                  # contrats REST
-│       │   ├── exception/            # gestion d'erreurs centralisée
-│       │   ├── model/                # Detection, WasteClass, ReviewStatus
-│       │   ├── repository/           # stockage en mémoire
-│       │   └── service/              # règles métier
-│       ├── main/resources/application.yml
-│       └── test/java/com/tribot/     # tests unitaires & intégration
-│
-└── WasteWeb/                         # PARTIE 3 — UI React
-    ├── package.json
-    ├── vite.config.ts
-    ├── tailwind.config.js
-    ├── .env.example
-    └── src/
-        ├── App.tsx                   # routage + garde d'authentification
-        ├── main.tsx                  # providers (Router, Toast, Auth)
-        ├── components/               # table, tiroir, filtres, UI kit
-        ├── context/                  # Auth, Operations, Toast
-        ├── hooks/                    # polling détections & stats
-        ├── layouts/AppShell.tsx
-        ├── pages/                    # Overview, Detections, Review, Analytics, Login
-        ├── services/                 # Axios + appels API
-        ├── types/                    # contrats TypeScript
-        └── utils/                    # constantes, formatage, erreurs
+Utilisateur : operateur
+Mot de passe : tri2026
 ```
 
-> Dossiers générés à ne pas versionner : `WasteAPI/target/`, `WasteAPI/.metadata/`, `WasteWeb/node_modules/`, `WasteWeb/dist/`, `WasteDetection/venv/`.
+> Identifiants de démonstration : à remplacer et externaliser avant tout déploiement réel.
 
 ---
 
-## 12. Dépannage
+## 8. Configuration
+
+| Élément | Valeur par défaut | Où |
+|---|---|---|
+| Port Python | `8000` | `WasteDetection/inference_service.py` (variable `INFERENCE_PORT`) |
+| Port backend | `8080` | `WasteAPI/src/main/resources/application.yml` |
+| Port frontend | `5173` | `WasteWeb/vite.config.ts` |
+| URL API frontend | `http://localhost:8080` | `WasteWeb/.env` |
+| Utilisateur / mot de passe | `operateur` / `tri2026` | `SecurityConfig.java` |
+| Seuil de revue backend | `0.60` | `application.yml` (`TRIBOT_REVIEW_CONFIDENCE_THRESHOLD`) |
+| Base de données | fichier H2 | `WasteAPI/data/tribot.mv.db` |
+| Modèle YOLO | `runs/.../best.pt` | `YOLO_MODEL_PATH` (variable d'environnement) |
+
+Variables utiles du service Python :
+
+```powershell
+$env:YOLO_MODEL_PATH  = "C:\chemin\vers\best.pt"
+$env:YOLO_DEVICE      = "cpu"     # ou "0" pour un GPU NVIDIA CUDA
+$env:YOLO_IMAGE_SIZE  = "416"
+$env:INFERENCE_PORT   = "8000"
+```
+
+---
+
+## 9. Utiliser l'application
+
+1. Connectez-vous avec `operateur` / `tri2026`.
+2. Page **Overview** : démarrez la caméra, lancez la détection live, sélectionnez des objets, puis **Save selected**.
+3. Page **Detections** : retrouvez le registre, les vignettes, les filtres et le détail.
+4. Page **Review Center** : validez ou rejetez les détections incertaines. La section **Recent decisions** affiche l'historique et propose le bouton **Clear history**.
+5. Page **Analytics** : analysez la répartition des matières et la qualité du modèle.
+6. Page **System Monitor** : vérifiez l'état des services.
+
+> Le bouton **Clear history** supprime **définitivement** toutes les détections et décisions de revue. Une confirmation est demandée.
+
+---
+
+## 10. API REST
+
+Toutes les routes `/api/**` exigent une authentification **HTTP Basic**.
+
+| Méthode | Route | Description |
+|---|---|---|
+| `GET` | `/api/detections` | Liste des détections (filtres `classPredicted`, `reviewStatus`) |
+| `GET` | `/api/detections/stats` | Statistiques globales |
+| `GET` | `/api/detections/history?limit=8` | Dernières décisions de revue |
+| `GET` | `/api/detections/{id}` | Détail d'une détection |
+| `POST` | `/api/detections` | Créer une détection |
+| `PUT` | `/api/detections/{id}` | Valider / rejeter / corriger |
+| `DELETE` | `/api/detections/{id}` | Supprimer une détection |
+| `DELETE` | `/api/detections` | **Supprimer tout l'historique** |
+| `POST` | `/api/vision/infer` | Inférence d'une image (proxy vers Python) |
+| `POST` | `/api/vision/detections` | Enregistrer des détections issues du live |
+
+Exemple PowerShell :
+
+```powershell
+$token = [Convert]::ToBase64String([Text.Encoding]::UTF8.GetBytes('operateur:tri2026'))
+$headers = @{ Authorization = "Basic $token" }
+
+# Lister
+Invoke-RestMethod -Uri 'http://localhost:8080/api/detections' -Headers $headers
+```
+
+Documentation interactive : http://localhost:8080/swagger-ui/index.html
+
+---
+
+## 11. Tests et build
+
+| Vérification | Commande | Dossier |
+|---|---|---|
+| Types + build frontend | `npm run typecheck` puis `npm run build` | `WasteWeb` |
+| Compilation backend | `.\mvnw.cmd -DskipTests compile` | `WasteAPI` |
+| Tests backend | `.\mvnw.cmd test` | `WasteAPI` |
+| Tests Python | `python -m pytest` | `WasteDetection` |
+| Build backend (JAR) | `.\mvnw.cmd clean package` | `WasteAPI` |
+
+Lancer le JAR produit :
+
+```powershell
+java -jar target/tribot-backend-0.0.1-SNAPSHOT.jar
+```
+
+---
+
+## 12. Structure du projet
+
+```text
+TriBot/
+├── README.md
+├── run-all.bat                     # lanceur Windows des 3 services
+│
+├── WasteDetection/                 # IA / vision
+│   ├── inference_service.py        # service FastAPI (port 8000)
+│   ├── waste_detection.py          # train / validate / detect
+│   ├── webcam_unknown.py           # démo webcam avec classe UNKNOWN
+│   ├── prepare_dataset.py          # préparation du dataset
+│   ├── requirements.txt
+│   ├── tests/                      # tests pytest
+│   ├── yolov8n.pt                  # poids de base
+│   └── runs/detect/runs/waste_detection_final/weights/best.pt
+│
+├── WasteAPI/                       # backend Spring Boot
+│   ├── mvnw / mvnw.cmd / .mvn/     # Maven Wrapper (Maven non requis)
+│   ├── pom.xml
+│   └── src/main/java/com/tribot/
+│       ├── config/                 # Security, CORS, OpenAPI
+│       ├── controller/             # DetectionController
+│       ├── dto/                    # contrats REST
+│       ├── model/                  # Detection, WasteClass, ReviewStatus
+│       ├── repository/             # JPA + store
+│       ├── service/                # règles métier
+│       └── vision/                 # proxy Python + sauvegarde live
+│
+└── WasteWeb/                       # frontend React
+    ├── package.json
+    ├── vite.config.ts
+    ├── .env.example
+    └── src/
+        ├── pages/                  # Overview, Detections, Review, Analytics, System
+        ├── components/
+        ├── hooks/
+        ├── services/
+        ├── context/
+        ├── lib/
+        └── types/
+```
+
+> Ne sont **pas** versionnés : `node_modules/`, `dist/`, `target/`, `venv/`, `.venv/`, `WasteAPI/data/`, les datasets et les sorties d'entraînement (`runs/`, sauf `best.pt`).
+
+---
+
+## 13. Dépannage
 
 | Problème | Cause probable | Solution |
 |---|---|---|
-| « Operations API unavailable » | Backend arrêté / mauvaise URL | Vérifier `:8080`, `VITE_API_BASE_URL`, redémarrer `npm run dev` |
-| Connexion refusée (401) | Identifiants incorrects | Utiliser `operateur` / `tri2026` |
-| `mvn` non reconnu | Maven absent | Utiliser `.\mvnw.cmd` |
-| Java 8 utilisé | `JAVA_HOME` obsolète | Pointer vers un JDK 17+ |
-| Port déjà utilisé | Processus résiduel | `Get-NetTCPConnection -LocalPort 8080,5173` puis arrêter |
-| Graphiques vides | Stockage en mémoire vidé | Recréer des détections via l'API |
-| CORS bloqué | Origine non locale | Ajouter l'origine dans `SecurityConfig` |
-| `webcam_unknown.py` échoue | Chemin modèle Linux codé en dur | Adapter `MODEL_PATH` au chemin Windows |
-| Dataset introuvable | Dataset non fourni | Ajouter `glass-metal-plastic.v3i.yolov8/` avant `prepare_dataset.py` |
+| `python` n'est pas reconnu | Python absent du PATH | Réinstaller en cochant « Add python.exe to PATH », rouvrir le terminal |
+| `python` ouvre le Microsoft Store | Alias d'exécution Windows | Désactiver l'alias puis réinstaller Python |
+| `npm` n'est pas reconnu | Node pas encore dans le PATH | Redémarrer le PC / rouvrir PowerShell |
+| Activation venv bloquée | Politique PowerShell | `Set-ExecutionPolicy -Scope CurrentUser RemoteSigned` |
+| `java -version` affiche 1.8 | Mauvais Java dans le PATH | Définir `JAVA_HOME` vers un JDK 17/21 |
+| Backend ne démarre pas | Port 8080 occupé | Arrêter l'ancien processus (voir ci-dessous) |
+| « Operations API unavailable » | Backend arrêté / mauvaise URL | Vérifier `:8080` et `WasteWeb/.env` |
+| 401 à la connexion | Identifiants incorrects | `operateur` / `tri2026` |
+| Webcam indisponible | Permission navigateur / caméra occupée | Autoriser la caméra, fermer les autres applications |
+| Modèle introuvable | `best.pt` absent ou mauvais chemin | Vérifier `runs/.../best.pt` ou définir `YOLO_MODEL_PATH` |
+| Vignettes absentes | Détection enregistrée avant le correctif | Enregistrer de nouvelles détections depuis le live |
+| Réinitialiser la base | Données de test à effacer | `Clear history` ou arrêter le backend et supprimer `WasteAPI/data/tribot.mv.db` |
+
+Libérer un port occupé :
+
+```powershell
+Get-NetTCPConnection -LocalPort 8080 -State Listen -ErrorAction SilentlyContinue |
+  ForEach-Object { Stop-Process -Id $_.OwningProcess -Force }
+```
 
 ---
 
-## 13. Sécurité et limites
+## 14. Publier / mettre à jour le projet sur GitHub
 
-- **Identifiants de démonstration** (`operateur` / `tri2026`) : à externaliser et remplacer.
-- **HTTP Basic** transmet les identifiants à chaque requête : utiliser HTTPS hors réseau local.
-- **Stockage en mémoire** : aucune persistance, aucun verrou transactionnel, aucune base de données. Les données disparaissent au redémarrage.
-- **Pas d'intégration automatique IA → API** : le pont est manuel aujourd'hui.
-- **Seuils hétérogènes** entre le modèle (0.75 webcam, 0.50 script) et le backend (0.60) : à harmoniser si l'on automatise le flux.
-- **URLs d'image** affichées telles quelles, avec fallback côté frontend.
-- **Aucune donnée fictive** ni identifiant codé en dur dans le frontend.
+Le dépôt cible est : **https://github.com/Omar-khecharem/TriBot**
+
+### 14.1 Se placer dans le dossier du projet
+
+```powershell
+cd "C:\chemin\vers\TriBot"
+```
+
+### 14.2 Vérifier ce qui sera publié
+
+```powershell
+git status
+```
+
+Assurez-vous que les dossiers lourds ou sensibles **ne sont pas** listés :
+`node_modules/`, `dist/`, `target/`, `venv/`, `.venv/`, `WasteAPI/data/`, `WasteWeb/.env`.
+
+Le fichier `WasteWeb/.env` est ignoré : seul `.env.example` est publié.
+
+### 14.3 Premier envoi (dépôt déjà initialisé)
+
+Si le dossier possède déjà un dépôt Git avec le bon `origin` :
+
+```powershell
+git add .
+git commit -m "Description de vos changements"
+git branch -M main
+git push -u origin main
+```
+
+Si le dépôt distant n'est pas encore configuré :
+
+```powershell
+git init
+git remote add origin https://github.com/Omar-khecharem/TriBot.git
+git add .
+git commit -m "Initial commit"
+git branch -M main
+git push -u origin main
+```
+
+Si le dépôt distant existe déjà et est vide, utilisez plutôt :
+
+```powershell
+git remote add origin https://github.com/Omar-khecharem/TriBot.git
+git pull origin main --allow-unrelated-histories
+git push -u origin main
+```
+
+### 14.4 Authentification GitHub
+
+GitHub **n'accepte plus le mot de passe du compte** en HTTPS. Utilisez un **Personal Access Token (PAT)** :
+
+1. GitHub → **Settings** → **Developer settings** → **Personal access tokens** → **Tokens (classic)**.
+2. **Generate new token (classic)**, cochez le scope **`repo`**, générez et copiez le token.
+3. Lors du `git push`, saisissez :
+   - **Username** : votre nom d'utilisateur GitHub (`Omar-khecharem`)
+   - **Password** : collez le **token** (pas votre mot de passe)
+
+Alternative avec GitHub CLI :
+
+```powershell
+winget install --id GitHub.cli
+gh auth login
+gh repo view Omar-khecharem/TriBot
+```
+
+> Ne publiez **jamais** un token, un mot de passe ou un fichier `.env` dans le dépôt.
+
+### 14.5 Mises à jour suivantes
+
+```powershell
+git add .
+git commit -m "Votre message"
+git push
+```
+
+Si le serveur refuse car le dépôt distant a avancé :
+
+```powershell
+git pull --rebase origin main
+git push
+```
+
+### 14.6 Fichiers volumineux
+
+Le modèle `best.pt` (~6 Mo) est inclus. Pour des fichiers **> 100 Mo**, utilisez **Git LFS** :
+
+```powershell
+git lfs install
+git lfs track "*.pt"
+git add .gitattributes
+git commit -m "Track model weights with Git LFS"
+```
+
+### 14.7 Vérifier le résultat
+
+Ouvrez https://github.com/Omar-khecharem/TriBot et vérifiez que les trois dossiers (`WasteDetection`, `WasteAPI`, `WasteWeb`) et le `README.md` sont présents.
 
 ---
 
-## 14. Pistes d'évolution
+## 15. Sécurité et limites
 
-1. **Automatiser le pont IA → API** : un script d'inférence qui appelle directement `POST /api/detections` (mapping des classes, `bbox` formaté, `trackingId` généré, `imageCropUrl` hébergée).
-2. **Unifier les seuils de confiance** entre le modèle et le backend.
-3. **Persistance** : remplacer le `ConcurrentHashMap` par une base (H2/PostgreSQL) via Spring Data.
-4. **Authentification** : passer à JWT ou OAuth2, externaliser les secrets.
-5. **Service d'images** : stocker les crops et exposer des URLs stables.
-6. **Temps réel** : remplacer le polling 15 s par des WebSockets/SSE.
-7. **Industrialisation** : Docker Compose pour lancer les trois briques ensemble, CI/CD pour les tests et le build.
+- **Identifiants de démonstration** (`operateur` / `tri2026`) : à externaliser avant production.
+- **HTTP Basic** : utiliser HTTPS hors réseau local.
+- **Base H2** : adaptée à la démonstration ; pour la production, migrer vers PostgreSQL.
+- **Images stockées en base** : les vignettes sont des data URLs (base64). Pour de gros volumes, préférer un stockage objet (S3/MinIO).
+- **Secrets** : ne jamais versionner `.env`, tokens ou clés.
+- **Modèle** : les performances dépendent du dataset et des conditions d'éclairage.
 
 ---
 
 ## Licence
 
-Projet interne de démonstration. Aucune licence explicite n'est fournie dans ce dépôt.
+Projet de démonstration / académique. Aucune licence explicite n'est fournie.

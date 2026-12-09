@@ -1,6 +1,7 @@
-import { AlertTriangle } from 'lucide-react';
+import { AlertTriangle, Check } from 'lucide-react';
 import type { LiveInferenceFrame } from '../../types/vision';
 import { parseBoundingBox } from '../../services/vision';
+import { useReviewThreshold } from '../../hooks/useReviewThreshold';
 import { MATERIAL_MAP } from '../../utils/constants';
 import { formatPercent } from '../../utils/format';
 import { cn } from '../../utils/cn';
@@ -14,12 +15,14 @@ function clampPercent(value: number): number {
 }
 
 export function DetectionOverlay({ frame }: DetectionOverlayProps) {
+  const reviewThreshold = useReviewThreshold();
+
   if (frame.imageWidth <= 0 || frame.imageHeight <= 0) {
     return null;
   }
 
   return (
-    <div className="pointer-events-none absolute inset-0" aria-hidden="true">
+    <div className="pointer-events-none absolute inset-0 z-10" aria-hidden="true">
       {frame.predictions.map((detection, index) => {
         const bbox = parseBoundingBox(detection.bbox);
         if (!bbox) {
@@ -39,12 +42,15 @@ export function DetectionOverlay({ frame }: DetectionOverlayProps) {
 
         const material = MATERIAL_MAP[detection.classPredicted];
         const isUnknown = detection.classPredicted === 'UNKNOWN';
+        const isLowConfidence = detection.confidence < reviewThreshold;
+        const labelAbove = top > 7;
+        const anchorRight = left + width > 70;
 
         return (
           <div
-            key={`${frame.frameId}-${index}`}
+            key={`${frame.frameId}-${detection.trackingId}-${index}`}
             className={cn(
-              'absolute rounded-sm border-2 transition-[left,top,width,height] duration-200 ease-out',
+              'absolute rounded-[3px] border-2 transition-[left,top,width,height] duration-200 ease-out',
               isUnknown && 'border-dashed',
             )}
             style={{
@@ -53,23 +59,35 @@ export function DetectionOverlay({ frame }: DetectionOverlayProps) {
               width: `${width}%`,
               height: `${height}%`,
               borderColor: isUnknown ? '#B7791F' : material.color,
-              boxShadow: `0 0 0 1px rgba(8, 23, 36, 0.4), 0 0 24px ${material.softColor}`,
+              boxShadow: `0 0 0 1px rgba(8, 23, 36, 0.45), 0 0 22px ${material.softColor}`,
+              zIndex: 10 + index,
             }}
           >
             <span
-              className="absolute left-0 top-0 flex max-w-full items-center gap-1.5 whitespace-nowrap rounded-br-md px-2 py-1 font-mono text-[10px] font-medium text-paper"
-              style={{ backgroundColor: 'rgba(8, 23, 36, 0.92)' }}
+              className="absolute flex items-center gap-1.5 whitespace-nowrap rounded-[3px] border border-white/10 bg-navy-950/95 px-2 py-1 font-mono text-[10px] leading-none text-paper shadow-lg backdrop-blur-sm"
+              style={{
+                ...(anchorRight ? { right: 0 } : { left: 0 }),
+                ...(labelAbove
+                  ? { top: 0, transform: 'translateY(-100%)' }
+                  : { top: 0 }),
+              }}
             >
               {isUnknown ? (
                 <AlertTriangle className="h-3 w-3 text-amber" aria-hidden="true" />
               ) : (
                 <span
-                  className="h-1.5 w-1.5 rounded-full"
+                  className="h-2 w-2 rounded-full ring-1 ring-white/20"
                   style={{ backgroundColor: material.color }}
                 />
               )}
-              {material.label}
-              <span className="text-paper/60">{formatPercent(detection.confidence, 0)}</span>
+              <span className="text-[11px] font-semibold tracking-[0.01em] text-white">
+                {material.label}
+              </span>
+              <span className="text-paper/60">{detection.trackingId}</span>
+              <span className={isLowConfidence ? 'text-amber' : 'text-lime'}>
+                {formatPercent(detection.confidence, 0)}
+              </span>
+              {detection.saved && <Check className="h-2.5 w-2.5 text-lime" aria-hidden="true" />}
             </span>
           </div>
         );
@@ -77,4 +95,3 @@ export function DetectionOverlay({ frame }: DetectionOverlayProps) {
     </div>
   );
 }
-

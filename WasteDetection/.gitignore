@@ -1,0 +1,16 @@
+# Python environments
+venv/
+.venv/
+__pycache__/
+*.py[cod]
+.pytest_cache/
+
+# Embedded git history backup (not part of the project)
+.gitrepo_backup/
+
+# Datasets (local, not required to run the app)
+glass-metal-plastic.v3i.yolov8/
+glass-metal-plastic.yolov8_clean/
+
+# Training artifacts (the final weights under runs/.../best.pt are force-added)
+runs/

@@ -1,4 +1,4 @@
-import type { WasteClass } from './detection';
+import type { ReviewStatus, WasteClass } from './detection';
 
 export interface VisionPrediction {
   classPredicted: WasteClass;
@@ -35,25 +35,42 @@ export interface CameraDimensions {
   height: number;
 }
 
-export interface LivePrediction extends VisionPrediction {
-  key: string;
-  frameId: string;
-  timestamp: string;
-  processingTime: number;
+export interface LiveFramePrediction extends VisionPrediction {
+  trackingId: string;
+  saved: boolean;
+}
+
+export interface LiveTrack extends VisionPrediction {
+  trackingId: string;
+  firstSeen: string;
+  lastSeen: string;
+  frameCount: number;
+  cropUrl: string | null;
+  saved: boolean;
+  savedDetectionId: number | null;
+  savedTrackingId: string | null;
+  savedReviewStatus: ReviewStatus | null;
 }
 
 export interface LiveInferenceFrame {
   frameId: string;
-  predictions: VisionPrediction[];
+  predictions: LiveFramePrediction[];
   processingTime: number;
   imageWidth: number;
   imageHeight: number;
   timestamp: string;
 }
 
+export type WasteClassCounts = Record<WasteClass, number>;
+
 export interface LiveDetectionSession {
   frames: number;
-  detections: number;
+  uniqueTracks: number;
+  savedDetections: number;
   errors: number;
+  uncertainTracks: number;
   lastLatencyMs: number | null;
+  materialCounts: WasteClassCounts;
+  startedAt: number | null;
+  endedAt: number | null;
 }

@@ -24,7 +24,7 @@ public record DetectionRequest(
         @Size(max = 255, message = "La bbox ne doit pas dépasser 255 caractères")
         String bbox,
 
-        @Size(max = 512, message = "L'URL de l'image ne doit pas dépasser 512 caractères")
+        @Size(max = 200_000, message = "L'image recadrée ne doit pas dépasser 200000 caractères")
         String imageCropUrl
 ) {
 

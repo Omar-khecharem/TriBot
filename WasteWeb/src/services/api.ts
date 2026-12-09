@@ -2,7 +2,6 @@ import axios from 'axios';
 
 export const API_BASE_URL = import.meta.env.VITE_API_BASE_URL ?? 'http://localhost:8080';
 
-export const DATA_CHANGED_EVENT = 'tribot:data-changed';
 export const UNAUTHORIZED_EVENT = 'tribot:unauthorized';
 
 export const api = axios.create({
@@ -19,10 +18,6 @@ export function setAuthHeader(username: string, password: string): void {
 
 export function clearAuthHeader(): void {
   delete api.defaults.auth;
-}
-
-export function notifyDataChanged(): void {
-  window.dispatchEvent(new Event(DATA_CHANGED_EVENT));
 }
 
 api.interceptors.response.use(

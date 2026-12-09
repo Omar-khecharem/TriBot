@@ -22,7 +22,9 @@ function describeCameraError(error: unknown): string {
       case 'OverconstrainedError':
         return 'The available camera does not support the requested video settings.';
       case 'SecurityError':
-        return 'Camera access is blocked by the browser security policy.';
+        return error.message || 'Camera access is blocked by the browser security policy.';
+      case 'NotSupportedError':
+        return error.message || 'Camera access is not supported in this browser.';
       case 'AbortError':
         return 'Camera startup was interrupted. Try again.';
       default:
@@ -41,106 +43,181 @@ export function useCamera() {
   const videoRef = useRef<HTMLVideoElement>(null);
   const streamRef = useRef<MediaStream | null>(null);
   const requestIdRef = useRef(0);
+  const startTokenRef = useRef(0);
+  const startPromiseRef = useRef<Promise<boolean> | null>(null);
+  const trackCleanupRef = useRef<(() => void) | null>(null);
   const mountedRef = useRef(true);
   const [status, setStatus] = useState<CameraStatus>('idle');
   const [error, setError] = useState<string | null>(null);
   const [dimensions, setDimensions] = useState<CameraDimensions | null>(null);
+  const [stream, setStream] = useState<MediaStream | null>(null);
+
+  const clearTrackListeners = useCallback(() => {
+    trackCleanupRef.current?.();
+    trackCleanupRef.current = null;
+  }, []);
 
   const stopTracks = useCallback(() => {
-    const stream = streamRef.current;
-    if (stream) {
-      stream.getTracks().forEach((track) => track.stop());
+    clearTrackListeners();
+
+    const current = streamRef.current;
+    if (current) {
+      current.getTracks().forEach((track) => track.stop());
       streamRef.current = null;
     }
 
     if (videoRef.current) {
       videoRef.current.srcObject = null;
     }
+
+    if (mountedRef.current) {
+      setStream(null);
+    }
+  }, [clearTrackListeners]);
+
+  const invalidateStart = useCallback(() => {
+    requestIdRef.current += 1;
+    startTokenRef.current += 1;
+    startPromiseRef.current = null;
   }, []);
 
   const stopCamera = useCallback(() => {
-    requestIdRef.current += 1;
+    invalidateStart();
     stopTracks();
     if (mountedRef.current) {
       setStatus('idle');
       setError(null);
       setDimensions(null);
     }
-  }, [stopTracks]);
+  }, [invalidateStart, stopTracks]);
 
-  const startCamera = useCallback(async (): Promise<boolean> => {
-    if (!navigator.mediaDevices?.getUserMedia) {
-      setError(
-        'Camera access is unavailable in this browser. Use a modern browser over HTTPS or localhost.',
-      );
-      setStatus('error');
-      return false;
+  const startCamera = useCallback((): Promise<boolean> => {
+    if (startPromiseRef.current) {
+      return startPromiseRef.current;
     }
 
-    if (!window.isSecureContext) {
-      setError('Camera access requires a secure context. Open the app over HTTPS or localhost.');
-      setStatus('error');
-      return false;
-    }
-
+    const startToken = startTokenRef.current + 1;
+    startTokenRef.current = startToken;
     const requestId = requestIdRef.current + 1;
     requestIdRef.current = requestId;
+
     stopTracks();
     setStatus('requesting');
     setError(null);
     setDimensions(null);
 
-    try {
-      const stream = await navigator.mediaDevices.getUserMedia({
-        video: VIDEO_CONSTRAINTS,
-        audio: false,
-      });
+    let pendingStream: MediaStream | null = null;
 
-      if (!mountedRef.current || requestId !== requestIdRef.current) {
-        stream.getTracks().forEach((track) => track.stop());
-        return false;
-      }
-
-      const video = videoRef.current;
-      if (!video) {
-        stream.getTracks().forEach((track) => track.stop());
-        throw new Error('The camera preview is not ready. Try again.');
-      }
-
-      streamRef.current = stream;
-      video.srcObject = stream;
-      await video.play();
-
-      if (!mountedRef.current || requestId !== requestIdRef.current) {
-        stream.getTracks().forEach((track) => track.stop());
-        streamRef.current = null;
-        video.srcObject = null;
-        return false;
-      }
-
-      const trackSettings = stream.getVideoTracks()[0]?.getSettings();
-      const width = video.videoWidth || trackSettings?.width || 0;
-      const height = video.videoHeight || trackSettings?.height || 0;
-
-      setDimensions(width > 0 && height > 0 ? { width, height } : null);
-      setStatus('active');
-      return true;
-    } catch (cameraError) {
-      if (requestId === requestIdRef.current) {
-        stopTracks();
-        if (mountedRef.current) {
-          setError(describeCameraError(cameraError));
-          setStatus('error');
-          setDimensions(null);
+    const promise = (async (): Promise<boolean> => {
+      try {
+        if (!navigator.mediaDevices?.getUserMedia) {
+          throw new DOMException(
+            'Camera access is unavailable in this browser. Use a modern browser over HTTPS or localhost.',
+            'NotSupportedError',
+          );
         }
+
+        if (!window.isSecureContext) {
+          throw new DOMException(
+            'Camera access requires a secure context. Open the app over HTTPS or localhost.',
+            'SecurityError',
+          );
+        }
+
+        pendingStream = await navigator.mediaDevices.getUserMedia({
+          video: VIDEO_CONSTRAINTS,
+          audio: false,
+        });
+
+        if (!mountedRef.current || requestId !== requestIdRef.current) {
+          pendingStream.getTracks().forEach((track) => track.stop());
+          return false;
+        }
+
+        const video = videoRef.current;
+        if (!video) {
+          pendingStream.getTracks().forEach((track) => track.stop());
+          throw new Error('The camera preview is not ready. Try again.');
+        }
+
+        streamRef.current = pendingStream;
+        setStream(pendingStream);
+        video.srcObject = pendingStream;
+        await video.play();
+
+        if (!mountedRef.current || requestId !== requestIdRef.current) {
+          pendingStream.getTracks().forEach((track) => track.stop());
+          if (streamRef.current === pendingStream) {
+            streamRef.current = null;
+            video.srcObject = null;
+          }
+          return false;
+        }
+
+        const videoTrack = pendingStream.getVideoTracks()[0];
+        if (videoTrack) {
+          const handleEnded = () => {
+            if (streamRef.current !== pendingStream) {
+              return;
+            }
+
+            invalidateStart();
+            stopTracks();
+
+            if (mountedRef.current) {
+              setStatus('error');
+              setError('The camera connection was lost. Reconnect the device and start the camera again.');
+              setDimensions(null);
+            }
+          };
+
+          videoTrack.addEventListener('ended', handleEnded);
+          trackCleanupRef.current = () => videoTrack.removeEventListener('ended', handleEnded);
+        }
+
+        const trackSettings = videoTrack?.getSettings();
+        const width = video.videoWidth || trackSettings?.width || 0;
+        const height = video.videoHeight || trackSettings?.height || 0;
+
+        setDimensions(width > 0 && height > 0 ? { width, height } : null);
+        setStatus('active');
+        return true;
+      } catch (cameraError) {
+        if (requestId === requestIdRef.current) {
+          stopTracks();
+          if (mountedRef.current) {
+            setError(describeCameraError(cameraError));
+            setStatus('error');
+            setDimensions(null);
+          }
+        } else {
+          pendingStream?.getTracks().forEach((track) => track.stop());
+        }
+
+        return false;
       }
-      return false;
-    }
-  }, [stopTracks]);
+    })();
+
+    startPromiseRef.current = promise;
+
+    void promise.finally(() => {
+      if (startTokenRef.current === startToken) {
+        startPromiseRef.current = null;
+      }
+    });
+
+    return promise;
+  }, [stopTracks, invalidateStart]);
 
   const captureFrame = useCallback(async (): Promise<Blob | null> => {
     const video = videoRef.current;
-    if (!video || status !== 'active' || video.videoWidth === 0 || video.videoHeight === 0) {
+    if (
+      !video ||
+      status !== 'active' ||
+      video.readyState < 2 ||
+      video.videoWidth === 0 ||
+      video.videoHeight === 0
+    ) {
       return null;
     }
 
@@ -164,7 +241,7 @@ export function useCamera() {
     mountedRef.current = true;
 
     const handlePageHide = () => {
-      requestIdRef.current += 1;
+      invalidateStart();
       stopTracks();
       setStatus('idle');
       setDimensions(null);
@@ -174,14 +251,15 @@ export function useCamera() {
 
     return () => {
       mountedRef.current = false;
-      requestIdRef.current += 1;
+      invalidateStart();
       window.removeEventListener('pagehide', handlePageHide);
       stopTracks();
     };
-  }, [stopTracks]);
+  }, [invalidateStart, stopTracks]);
 
   return {
     videoRef,
+    stream,
     status,
     error,
     dimensions,

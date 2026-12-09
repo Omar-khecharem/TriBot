@@ -70,6 +70,23 @@ public class DetectionController {
     }
 
     @Operation(
+            summary = "Lister les décisions de revue récentes",
+            description = "Retourne les dernières détections effectivement revues par un opérateur."
+    )
+    @ApiResponses({
+            @ApiResponse(responseCode = "200", description = "Historique des décisions retourné"),
+            @ApiResponse(responseCode = "400", description = "Limite invalide"),
+            @ApiResponse(responseCode = "401", description = "Authentification requise")
+    })
+    @GetMapping("/history")
+    public List<DetectionResponse> getReviewHistory(
+            @RequestParam(defaultValue = "8") int limit) {
+        return detectionService.getReviewHistory(limit).stream()
+                .map(DetectionResponse::from)
+                .toList();
+    }
+
+    @Operation(
             summary = "Récupérer une détection",
             description = "Retourne la détection correspondant à l'identifiant fourni."
     )
@@ -115,6 +132,20 @@ public class DetectionController {
                                              @Valid @RequestBody DetectionUpdateRequest request) {
         Detection updated = detectionService.reviewDetection(id, request.classConfirmed(), request.reviewStatus());
         return DetectionResponse.from(updated);
+    }
+
+    @Operation(
+            summary = "Supprimer l'historique",
+            description = "Supprime définitivement toutes les détections et décisions de revue enregistrées."
+    )
+    @ApiResponses({
+            @ApiResponse(responseCode = "204", description = "Historique supprimé"),
+            @ApiResponse(responseCode = "401", description = "Authentification requise")
+    })
+    @DeleteMapping
+    public ResponseEntity<Void> deleteAllDetections() {
+        detectionService.deleteAllDetections();
+        return ResponseEntity.noContent().build();
     }
 
     @Operation(

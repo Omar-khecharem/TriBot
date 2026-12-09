@@ -204,6 +204,34 @@ class DetectionServiceTest {
     }
 
     @Test
+    void reviewDetectionRecordsDecisionTimeAndHistory() {
+        Detection created = service.createDetection(detection("track-1", WasteClass.PLASTIC, 0.40));
+
+        Detection reviewed = service.reviewDetection(created.getId(), WasteClass.METAL, ReviewStatus.VALIDATED);
+
+        assertThat(reviewed.getReviewedAt()).isNotNull();
+        assertThat(service.getReviewHistory(5)).containsExactly(reviewed);
+    }
+
+    @Test
+    void reviewDetectionClearsDecisionTimeWhenReturnedToPending() {
+        Detection created = service.createDetection(detection("track-1", WasteClass.PLASTIC, 0.40));
+        service.reviewDetection(created.getId(), WasteClass.PLASTIC, ReviewStatus.VALIDATED);
+
+        Detection pending = service.reviewDetection(created.getId(), null, ReviewStatus.PENDING);
+
+        assertThat(pending.getReviewedAt()).isNull();
+        assertThat(service.getReviewHistory(5)).isEmpty();
+    }
+
+    @Test
+    void getReviewHistoryRejectsInvalidLimit() {
+        assertThatThrownBy(() -> service.getReviewHistory(0))
+                .isInstanceOf(IllegalArgumentException.class)
+                .hasMessageContaining("limite");
+    }
+
+    @Test
     void getDetectionsFiltersByClassAndStatus() {
         Detection plasticPending = service.createDetection(detection("track-1", WasteClass.PLASTIC, 0.40));
         service.createDetection(detection("track-2", WasteClass.METAL, 0.95));

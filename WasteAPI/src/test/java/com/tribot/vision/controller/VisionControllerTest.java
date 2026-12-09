@@ -65,7 +65,8 @@ class VisionControllerTest {
                 "[1,2,3,4]",
                 null,
                 ReviewStatus.VALIDATED,
-                WasteClass.PLASTIC
+                WasteClass.PLASTIC,
+                null
         )));
 
         mockMvc.perform(post("/api/vision/detections")
