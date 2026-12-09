@@ -574,6 +574,16 @@ Ouvrez https://github.com/Omar-khecharem/TriBot et vérifiez que les trois dossi
 - **Secrets** : ne jamais versionner `.env`, tokens ou clés.
 - **Modèle** : les performances dépendent du dataset et des conditions d'éclairage.
 
+<p align="center">
+  <strong>ENIG × ISIMG</strong>
+  <br/>
+  <sub>Developed by Omar Khecharem & Mayssa AbdElHak</sub>
+  <br/>
+  <sub>Academic Collaboration</sub>
+  <br/><br/>
+  <sub>Made with 💖</sub>
+</p>
+
 ---
 
 ## Licence
