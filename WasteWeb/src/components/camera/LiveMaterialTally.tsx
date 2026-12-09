@@ -56,7 +56,7 @@ export function LiveMaterialTally({ tracks, session }: LiveMaterialTallyProps) {
         </span>
       </div>
 
-      <div className="grid gap-3 sm:grid-cols-2 xl:grid-cols-4">
+      <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
         {stats.map(({ material, liveCount, sessionCount, share, averageConfidence }) => {
           const isUnknown = material.value === 'UNKNOWN';
 

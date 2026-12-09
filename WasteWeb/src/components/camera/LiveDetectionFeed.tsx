@@ -35,7 +35,7 @@ export function LiveDetectionFeed({
   const allSelected = tracks.length > 0 && selectedCount === tracks.length;
 
   return (
-    <section className="panel flex min-h-0 flex-col overflow-hidden" aria-label="Live detection feed">
+    <section className="panel flex min-h-0 flex-1 flex-col overflow-hidden" aria-label="Live detection feed">
       <div className="flex flex-wrap items-center justify-between gap-3 border-b border-line px-5 py-4">
         <div>
           <p className="label-mono">Current stream</p>
@@ -101,18 +101,20 @@ export function LiveDetectionFeed({
       )}
 
       {tracks.length === 0 ? (
-        <EmptyState
-          compact
-          icon={<ScanLine className="h-5 w-5" aria-hidden="true" />}
-          title={isRunning ? 'Watching the stream' : 'Live feed paused'}
-          description={
-            isRunning
-              ? 'Tracked objects appear here as soon as the model finds them. Nothing is recorded until you register a track.'
-              : 'Resume live inference to keep tracking objects in the current session.'
-          }
-        />
+        <div className="flex min-h-0 flex-1 items-center justify-center">
+          <EmptyState
+            compact
+            icon={<ScanLine className="h-5 w-5" aria-hidden="true" />}
+            title={isRunning ? 'Watching the stream' : 'Live feed paused'}
+            description={
+              isRunning
+                ? 'Tracked objects appear here as soon as the model finds them. Nothing is recorded until you register a track.'
+                : 'Resume live inference to keep tracking objects in the current session.'
+            }
+          />
+        </div>
       ) : (
-        <div className="max-h-[460px] divide-y divide-line overflow-y-auto">
+        <div className="min-h-0 flex-1 divide-y divide-line overflow-y-auto">
           {tracks.map((track) => (
             <label
               key={track.trackingId}

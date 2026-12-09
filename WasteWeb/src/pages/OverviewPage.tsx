@@ -245,69 +245,70 @@ export function OverviewPage() {
 
       {inferenceError && <InlineError message={inferenceError} onRetry={handleRetry} />}
 
-      <div className="grid gap-5 xl:grid-cols-[minmax(0,1fr)_360px] xl:items-start">
-        <section
-          className="overflow-hidden rounded-lg border border-navy-800 bg-navy-950 shadow-panel"
-          aria-label="Live camera console"
-        >
-          <CameraViewport
-            stream={stream}
-            status={cameraStatus}
-            dimensions={dimensions}
+      <div className="grid gap-5 xl:grid-cols-[minmax(0,1fr)_420px]">
+        <div className="flex min-w-0 flex-col gap-5">
+          <section
+            className="overflow-hidden rounded-lg border border-navy-800 bg-navy-950 shadow-panel"
+            aria-label="Live camera console"
+          >
+            <CameraViewport
+              stream={stream}
+              status={cameraStatus}
+              dimensions={dimensions}
+              latestFrame={latestFrame}
+              isRunning={isRunning}
+              isProcessing={isProcessing}
+              error={cameraError}
+              inferenceError={inferenceError}
+            />
+            <CameraControls
+              status={cameraStatus}
+              isRunning={isRunning}
+              isProcessing={isProcessing}
+              intervalMs={intervalMs}
+              session={session}
+              onStartCamera={() => void handleStartCamera()}
+              onStopCamera={handleStopCamera}
+              onStartLive={start}
+              onStopLive={pause}
+              onCaptureNow={captureNow}
+              onIntervalChange={setIntervalMs}
+            />
+          </section>
+
+          <LiveDetectionFeed
+            tracks={liveTracks}
             latestFrame={latestFrame}
             isRunning={isRunning}
             isProcessing={isProcessing}
-            error={cameraError}
-            inferenceError={inferenceError}
+            selectedKeys={selectedKeys}
+            isSaving={isSaving}
+            onToggleSelection={handleToggleSelection}
+            onToggleAll={handleToggleAll}
+            onSaveSelected={() => void handleSaveSelected()}
           />
-          <CameraControls
-            status={cameraStatus}
+        </div>
+
+        <div className="flex min-w-0 flex-col gap-5">
+          <LiveMaterialTally tracks={liveTracks} session={session} />
+          <SessionTelemetry
+            session={session}
+            durationMs={durationMs}
+            cameraStatus={cameraStatus}
             isRunning={isRunning}
             isProcessing={isProcessing}
+            inferenceError={inferenceError}
+            apiError={historyError}
+            apiLoading={historyLoading}
             intervalMs={intervalMs}
-            session={session}
-            onStartCamera={() => void handleStartCamera()}
-            onStopCamera={handleStopCamera}
-            onStartLive={start}
-            onStopLive={pause}
-            onCaptureNow={captureNow}
-            onIntervalChange={setIntervalMs}
           />
-        </section>
-
-        <SessionTelemetry
-          session={session}
-          durationMs={durationMs}
-          cameraStatus={cameraStatus}
-          isRunning={isRunning}
-          isProcessing={isProcessing}
-          inferenceError={inferenceError}
-          apiError={historyError}
-          apiLoading={historyLoading}
-          intervalMs={intervalMs}
-        />
-      </div>
-
-      <LiveMaterialTally tracks={liveTracks} session={session} />
-
-      <div className="grid gap-5 xl:grid-cols-[minmax(0,1.08fr)_minmax(0,0.92fr)]">
-        <LiveDetectionFeed
-          tracks={liveTracks}
-          latestFrame={latestFrame}
-          isRunning={isRunning}
-          isProcessing={isProcessing}
-          selectedKeys={selectedKeys}
-          isSaving={isSaving}
-          onToggleSelection={handleToggleSelection}
-          onToggleAll={handleToggleAll}
-          onSaveSelected={() => void handleSaveSelected()}
-        />
-        <RegistrySnapshot
-          detections={recentRegistered}
-          loading={historyLoading}
-          error={historyError}
-          onRetry={() => void refreshHistory()}
-        />
+          <RegistrySnapshot
+            detections={recentRegistered}
+            loading={historyLoading}
+            error={historyError}
+            onRetry={() => void refreshHistory()}
+          />
+        </div>
       </div>
 
       <p className="px-1 text-[10px] leading-relaxed text-muted/70">
