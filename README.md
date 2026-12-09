@@ -577,7 +577,7 @@ Ouvrez https://github.com/Omar-khecharem/TriBot et vérifiez que les trois dossi
 <p align="center">
   <strong>ENIG × ISIMG</strong>
   <br/>
-  <sub>Developed by Omar Khecharem & Mayssa AbdElHak</sub>
+  <sub>Developed by Omar Khecharem & Mayssa Abdelhak</sub>
   <br/>
   <sub>Academic Collaboration</sub>
   <br/><br/>
