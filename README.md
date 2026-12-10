@@ -581,7 +581,7 @@ Ouvrez https://github.com/Omar-khecharem/TriBot et vérifiez que les trois dossi
   <br/>
   <sub>Academic Collaboration</sub>
   <br/><br/>
-  <sub>Made with 💖</sub>
+ 
 </p>
 
 ---
