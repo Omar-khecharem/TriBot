@@ -579,7 +579,7 @@ Ouvrez https://github.com/Omar-khecharem/TriBot et vérifiez que les trois dossi
   <br/>
   <sub>Developed by Omar Khecharem & Mayssa Abdelhak</sub>
   <br/>
-  <sub>Academic Collaboration</sub>
+  <sub> Academic Collaboration </sub>
   <br/><br/>
  
 </p>
